@@ -1,0 +1,2826 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MedScan AI — Smart Lab Report Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;500;600;700;800&family=DM+Sans:ital,wght@0,300;0,400;0,500;1,300&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+/* ═══════════════════════════════════════════
+   CSS VARIABLES & THEMES
+═══════════════════════════════════════════ */
+:root {
+  --bg-primary: #060b14;
+  --bg-secondary: #0d1520;
+  --bg-card: rgba(13,21,32,0.85);
+  --bg-glass: rgba(255,255,255,0.04);
+  --border: rgba(255,255,255,0.07);
+  --border-glow: rgba(0,212,255,0.25);
+  --text-primary: #e8f4ff;
+  --text-secondary: rgba(232,244,255,0.55);
+  --text-muted: rgba(232,244,255,0.3);
+  --accent-cyan: #00d4ff;
+  --accent-blue: #2563eb;
+  --accent-emerald: #10b981;
+  --accent-amber: #f59e0b;
+  --accent-rose: #f43f5e;
+  --accent-violet: #8b5cf6;
+  --gradient-main: linear-gradient(135deg, #00d4ff 0%, #2563eb 50%, #8b5cf6 100%);
+  --gradient-card: linear-gradient(135deg, rgba(0,212,255,0.08), rgba(37,99,235,0.05));
+  --shadow-glow: 0 0 40px rgba(0,212,255,0.15);
+  --shadow-card: 0 8px 32px rgba(0,0,0,0.4);
+  --radius: 16px;
+  --radius-sm: 10px;
+  --font-display: 'Syne', sans-serif;
+  --font-body: 'DM Sans', sans-serif;
+  --font-mono: 'DM Mono', monospace;
+  --transition: 0.35s cubic-bezier(0.4,0,0.2,1);
+}
+[data-theme="light"] {
+  --bg-primary: #f0f4f8;
+  --bg-secondary: #e2e8f0;
+  --bg-card: rgba(255,255,255,0.92);
+  --bg-glass: rgba(0,0,0,0.03);
+  --border: rgba(0,0,0,0.08);
+  --border-glow: rgba(37,99,235,0.3);
+  --text-primary: #0f172a;
+  --text-secondary: rgba(15,23,42,0.6);
+  --text-muted: rgba(15,23,42,0.35);
+  --gradient-card: linear-gradient(135deg, rgba(0,212,255,0.05), rgba(37,99,235,0.03));
+  --shadow-glow: 0 0 40px rgba(37,99,235,0.12);
+  --shadow-card: 0 4px 24px rgba(0,0,0,0.1);
+}
+
+/* ═══════════════════════════════════════════
+   RESET & BASE
+═══════════════════════════════════════════ */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{
+  font-family:var(--font-body);
+  background:var(--bg-primary);
+  color:var(--text-primary);
+  min-height:100vh;
+  overflow-x:hidden;
+  transition:background var(--transition),color var(--transition);
+  position:relative;
+}
+
+/* ═══════════════════════════════════════════
+   ECG BACKGROUND
+═══════════════════════════════════════════ */
+.ecg-canvas{
+  position:fixed;top:0;left:0;width:100%;height:100%;
+  pointer-events:none;z-index:0;opacity:0.06;
+}
+[data-theme="light"] .ecg-canvas{opacity:0.04;}
+
+/* ═══════════════════════════════════════════
+   LOADING SCREEN
+═══════════════════════════════════════════ */
+#loading-screen{
+  position:fixed;inset:0;z-index:9999;
+  background:var(--bg-primary);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  transition:opacity 0.6s ease,transform 0.6s ease;
+}
+#loading-screen.hidden{opacity:0;pointer-events:none;transform:scale(1.05);}
+.loader-logo{
+  font-family:var(--font-display);font-size:2.5rem;font-weight:800;
+  background:var(--gradient-main);-webkit-background-clip:text;-webkit-text-fill-color:transparent;
+  background-clip:text;margin-bottom:2rem;letter-spacing:-0.02em;
+}
+.loader-pulse{
+  width:80px;height:80px;position:relative;margin-bottom:2rem;
+}
+.loader-pulse::before,.loader-pulse::after{
+  content:'';position:absolute;inset:0;border-radius:50%;
+  border:2px solid var(--accent-cyan);
+  animation:pulse-ring 1.5s ease-out infinite;
+}
+.loader-pulse::after{animation-delay:0.5s;border-color:var(--accent-blue);}
+.loader-pulse-dot{
+  position:absolute;inset:50%;transform:translate(-50%,-50%);
+  width:20px;height:20px;border-radius:50%;
+  background:var(--gradient-main);
+  animation:pulse-dot 1.5s ease-in-out infinite;
+}
+@keyframes pulse-ring{0%{transform:scale(0.3);opacity:1}100%{transform:scale(2.5);opacity:0}}
+@keyframes pulse-dot{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.3)}}
+.loader-bar{
+  width:280px;height:3px;background:var(--bg-glass);border-radius:999px;overflow:hidden;
+  margin-bottom:1rem;
+}
+.loader-bar-fill{
+  height:100%;background:var(--gradient-main);border-radius:999px;width:0%;
+  animation:load-bar 2.5s ease forwards;
+}
+@keyframes load-bar{0%{width:0%}60%{width:75%}100%{width:100%}}
+.loader-text{
+  font-family:var(--font-mono);font-size:0.78rem;color:var(--text-secondary);
+  letter-spacing:0.1em;text-transform:uppercase;
+}
+
+/* ═══════════════════════════════════════════
+   LAYOUT
+═══════════════════════════════════════════ */
+.app-wrapper{position:relative;z-index:1;max-width:1440px;margin:0 auto;padding:0 24px;}
+.app-grid{display:grid;grid-template-columns:260px 1fr;gap:24px;min-height:100vh;}
+
+/* ═══════════════════════════════════════════
+   SIDEBAR
+═══════════════════════════════════════════ */
+.sidebar{
+  position:sticky;top:0;height:100vh;overflow-y:auto;
+  padding:28px 0;display:flex;flex-direction:column;gap:8px;
+  scrollbar-width:none;
+}
+.sidebar::-webkit-scrollbar{display:none;}
+.sidebar-logo{
+  font-family:var(--font-display);font-size:1.4rem;font-weight:800;
+  background:var(--gradient-main);-webkit-background-clip:text;-webkit-text-fill-color:transparent;
+  background-clip:text;padding:0 16px;margin-bottom:24px;letter-spacing:-0.02em;
+  display:flex;align-items:center;gap:8px;
+}
+.sidebar-logo svg{width:28px;height:28px;flex-shrink:0;}
+.sidebar-section{
+  font-family:var(--font-mono);font-size:0.65rem;font-weight:500;
+  color:var(--text-muted);text-transform:uppercase;letter-spacing:0.15em;
+  padding:12px 16px 4px;
+}
+.nav-item{
+  display:flex;align-items:center;gap:12px;padding:10px 16px;border-radius:var(--radius-sm);
+  cursor:pointer;transition:all var(--transition);font-size:0.875rem;font-weight:500;
+  color:var(--text-secondary);position:relative;margin:0 8px;
+}
+.nav-item:hover,.nav-item.active{
+  background:var(--bg-glass);color:var(--text-primary);
+}
+.nav-item.active::before{
+  content:'';position:absolute;left:0;top:50%;transform:translateY(-50%);
+  width:3px;height:60%;background:var(--gradient-main);border-radius:0 3px 3px 0;
+}
+.nav-item svg{width:18px;height:18px;flex-shrink:0;opacity:0.7;}
+.nav-item.active svg{opacity:1;}
+.sidebar-badge{
+  margin-left:auto;font-family:var(--font-mono);font-size:0.65rem;
+  background:var(--bg-glass);border:1px solid var(--border);
+  padding:2px 8px;border-radius:999px;color:var(--text-muted);
+}
+.nav-item.critical .sidebar-badge{
+  background:rgba(244,63,94,0.15);border-color:rgba(244,63,94,0.4);color:var(--accent-rose);
+  animation:badge-pulse 2s ease infinite;
+}
+@keyframes badge-pulse{0%,100%{opacity:1}50%{opacity:0.6}}
+.sidebar-footer{margin-top:auto;padding:16px;border-top:1px solid var(--border);}
+.theme-toggle{
+  display:flex;align-items:center;gap:10px;font-size:0.8rem;
+  color:var(--text-secondary);cursor:pointer;padding:8px 8px;border-radius:var(--radius-sm);
+  transition:background var(--transition);
+}
+.theme-toggle:hover{background:var(--bg-glass);}
+.toggle-track{
+  width:40px;height:22px;background:var(--bg-glass);border:1px solid var(--border);
+  border-radius:999px;position:relative;transition:background var(--transition);flex-shrink:0;
+}
+.toggle-thumb{
+  position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;
+  background:var(--accent-cyan);transition:transform var(--transition);
+}
+[data-theme="light"] .toggle-thumb{transform:translateX(18px);background:var(--accent-blue);}
+[data-theme="light"] .toggle-track{background:rgba(37,99,235,0.15);}
+
+/* ═══════════════════════════════════════════
+   MAIN CONTENT
+═══════════════════════════════════════════ */
+.main-content{padding:28px 0;display:flex;flex-direction:column;gap:24px;}
+
+/* ═══════════════════════════════════════════
+   CARDS
+═══════════════════════════════════════════ */
+.card{
+  background:var(--bg-card);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  backdrop-filter:blur(20px);
+  transition:all var(--transition);
+  overflow:hidden;
+}
+.card:hover{border-color:var(--border-glow);box-shadow:var(--shadow-glow);}
+.card-header{
+  display:flex;align-items:center;justify-content:space-between;
+  padding:20px 24px;border-bottom:1px solid var(--border);
+}
+.card-title{
+  font-family:var(--font-display);font-size:1rem;font-weight:700;
+  display:flex;align-items:center;gap:10px;
+}
+.card-title svg{width:20px;height:20px;color:var(--accent-cyan);}
+.card-body{padding:24px;}
+
+/* ═══════════════════════════════════════════
+   HERO / HEADER
+═══════════════════════════════════════════ */
+.page-header{
+  background:var(--gradient-card);
+  border:1px solid var(--border);
+  border-radius:var(--radius);
+  padding:32px;
+  position:relative;overflow:hidden;
+}
+.page-header::before{
+  content:'';position:absolute;top:-40px;right:-40px;
+  width:200px;height:200px;border-radius:50%;
+  background:radial-gradient(circle,rgba(0,212,255,0.15) 0%,transparent 70%);
+}
+.page-header h1{
+  font-family:var(--font-display);font-size:2rem;font-weight:800;
+  letter-spacing:-0.03em;margin-bottom:6px;
+}
+.page-header p{color:var(--text-secondary);font-size:0.9rem;}
+.header-stats{display:flex;gap:24px;margin-top:20px;flex-wrap:wrap;}
+.h-stat{
+  display:flex;flex-direction:column;gap:2px;
+  background:var(--bg-glass);border:1px solid var(--border);
+  padding:12px 16px;border-radius:var(--radius-sm);
+}
+.h-stat-val{font-family:var(--font-display);font-size:1.5rem;font-weight:700;color:var(--accent-cyan);}
+.h-stat-label{font-size:0.72rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;}
+
+/* ═══════════════════════════════════════════
+   EMERGENCY BANNER
+═══════════════════════════════════════════ */
+.emergency-banner{
+  display:none;
+  background:rgba(244,63,94,0.1);border:1px solid rgba(244,63,94,0.5);
+  border-radius:var(--radius);padding:16px 24px;
+  align-items:center;gap:16px;animation:emergency-flash 1.5s ease infinite;
+}
+.emergency-banner.active{display:flex;}
+@keyframes emergency-flash{0%,100%{background:rgba(244,63,94,0.1)}50%{background:rgba(244,63,94,0.18)}}
+.emergency-icon{
+  width:44px;height:44px;border-radius:50%;background:var(--accent-rose);
+  display:flex;align-items:center;justify-content:center;flex-shrink:0;
+  animation:emergency-pulse 1s ease infinite;
+}
+@keyframes emergency-pulse{0%,100%{box-shadow:0 0 0 0 rgba(244,63,94,0.5)}50%{box-shadow:0 0 0 12px rgba(244,63,94,0)}}
+.emergency-text h3{color:var(--accent-rose);font-family:var(--font-display);font-weight:700;margin-bottom:2px;}
+.emergency-text p{font-size:0.82rem;color:var(--text-secondary);}
+
+/* ═══════════════════════════════════════════
+   PATIENT FORM
+═══════════════════════════════════════════ */
+.form-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:16px;}
+.form-group{display:flex;flex-direction:column;gap:6px;}
+.form-group label{
+  font-size:0.75rem;font-weight:500;color:var(--text-secondary);
+  text-transform:uppercase;letter-spacing:0.08em;font-family:var(--font-mono);
+}
+.form-input,.form-select{
+  background:var(--bg-glass);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:10px 14px;
+  color:var(--text-primary);font-family:var(--font-body);font-size:0.875rem;
+  transition:border-color var(--transition),box-shadow var(--transition);
+  width:100%;
+}
+.form-input:focus,.form-select:focus{
+  outline:none;border-color:var(--accent-cyan);
+  box-shadow:0 0 0 3px rgba(0,212,255,0.1);
+}
+.form-input::placeholder{color:var(--text-muted);}
+.form-select option{background:var(--bg-secondary);}
+.range-hint{font-size:0.7rem;color:var(--text-muted);margin-top:2px;font-family:var(--font-mono);}
+
+/* ═══════════════════════════════════════════
+   PARAMETER GRID
+═══════════════════════════════════════════ */
+.params-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px;}
+.param-card{
+  background:var(--bg-glass);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:16px;
+  transition:all var(--transition);position:relative;overflow:hidden;
+}
+.param-card::after{
+  content:'';position:absolute;inset:0;background:var(--gradient-card);
+  opacity:0;transition:opacity var(--transition);pointer-events:none;
+}
+.param-card:hover::after{opacity:1;}
+.param-card:hover{border-color:var(--border-glow);transform:translateY(-2px);}
+.param-header{display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:12px;}
+.param-name{font-size:0.8rem;font-weight:600;color:var(--text-secondary);font-family:var(--font-mono);}
+.param-unit{font-size:0.7rem;color:var(--text-muted);}
+.param-status{
+  font-size:0.65rem;font-weight:600;padding:3px 8px;border-radius:999px;
+  text-transform:uppercase;letter-spacing:0.06em;white-space:nowrap;
+}
+.status-normal{background:rgba(16,185,129,0.15);color:var(--accent-emerald);border:1px solid rgba(16,185,129,0.3);}
+.status-low{background:rgba(245,158,11,0.15);color:var(--accent-amber);border:1px solid rgba(245,158,11,0.3);}
+.status-high{background:rgba(245,158,11,0.15);color:var(--accent-amber);border:1px solid rgba(245,158,11,0.3);}
+.status-critical{background:rgba(244,63,94,0.15);color:var(--accent-rose);border:1px solid rgba(244,63,94,0.3);animation:badge-pulse 2s ease infinite;}
+.status-empty{background:var(--bg-glass);color:var(--text-muted);border:1px solid var(--border);}
+.param-input-row{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
+.param-val-display{
+  font-family:var(--font-display);font-size:1.6rem;font-weight:700;
+  color:var(--text-primary);min-width:60px;
+}
+.param-progress-wrap{flex:1;}
+.progress-track{height:6px;background:rgba(255,255,255,0.08);border-radius:999px;overflow:visible;position:relative;}
+.progress-fill{
+  height:100%;border-radius:999px;transition:width 1s cubic-bezier(0.4,0,0.2,1),background 0.5s ease;
+  position:relative;
+}
+.progress-fill::after{
+  content:'';position:absolute;right:-4px;top:50%;transform:translateY(-50%);
+  width:10px;height:10px;border-radius:50%;background:inherit;
+  box-shadow:0 0 8px currentColor;
+}
+.fill-normal{background:var(--accent-emerald);}
+.fill-low,.fill-high{background:var(--accent-amber);}
+.fill-critical{background:var(--accent-rose);}
+.param-range{font-size:0.68rem;color:var(--text-muted);font-family:var(--font-mono);}
+
+/* ═══════════════════════════════════════════
+   BUTTONS
+═══════════════════════════════════════════ */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  padding:12px 24px;border-radius:var(--radius-sm);font-family:var(--font-body);
+  font-size:0.875rem;font-weight:600;cursor:pointer;border:none;
+  transition:all var(--transition);letter-spacing:0.01em;
+}
+.btn-primary{
+  background:var(--gradient-main);color:#fff;
+  box-shadow:0 4px 20px rgba(0,212,255,0.25);
+}
+.btn-primary:hover{transform:translateY(-2px);box-shadow:0 8px 30px rgba(0,212,255,0.35);}
+.btn-ghost{
+  background:var(--bg-glass);border:1px solid var(--border);
+  color:var(--text-primary);
+}
+.btn-ghost:hover{background:rgba(255,255,255,0.08);border-color:var(--border-glow);}
+.btn-danger{background:rgba(244,63,94,0.15);border:1px solid rgba(244,63,94,0.4);color:var(--accent-rose);}
+.btn-sm{padding:8px 16px;font-size:0.8rem;}
+.btn svg{width:16px;height:16px;}
+.btn-row{display:flex;gap:12px;flex-wrap:wrap;}
+
+/* ═══════════════════════════════════════════
+   RISK GAUGES
+═══════════════════════════════════════════ */
+.risk-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:20px;}
+.risk-card{
+  background:var(--bg-glass);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:20px;text-align:center;
+  transition:all var(--transition);
+}
+.risk-card:hover{transform:translateY(-3px);border-color:var(--border-glow);}
+.gauge-wrap{position:relative;width:100px;height:100px;margin:0 auto 12px;}
+.gauge-svg{width:100%;height:100%;transform:rotate(-90deg);}
+.gauge-track{fill:none;stroke:rgba(255,255,255,0.08);stroke-width:8;}
+.gauge-fill{fill:none;stroke-width:8;stroke-linecap:round;transition:stroke-dashoffset 1.5s cubic-bezier(0.4,0,0.2,1);}
+.gauge-text{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+}
+.gauge-pct{font-family:var(--font-display);font-size:1.3rem;font-weight:800;}
+.gauge-label-small{font-size:0.62rem;color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;}
+.risk-name{font-weight:600;font-size:0.85rem;margin-bottom:4px;}
+.risk-desc{font-size:0.72rem;color:var(--text-muted);}
+.risk-low .gauge-fill{stroke:var(--accent-emerald);}
+.risk-low .gauge-pct{color:var(--accent-emerald);}
+.risk-moderate .gauge-fill{stroke:var(--accent-amber);}
+.risk-moderate .gauge-pct{color:var(--accent-amber);}
+.risk-high .gauge-fill{stroke:var(--accent-rose);}
+.risk-high .gauge-pct{color:var(--accent-rose);}
+.risk-critical .gauge-fill{stroke:var(--accent-rose);filter:drop-shadow(0 0 6px var(--accent-rose));}
+.risk-critical .gauge-pct{color:var(--accent-rose);}
+
+/* ═══════════════════════════════════════════
+   HEALTH SCORE
+═══════════════════════════════════════════ */
+.health-score-wrap{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:24px;
+}
+.health-score-ring{position:relative;width:160px;height:160px;margin-bottom:16px;}
+.hs-svg{width:100%;height:100%;transform:rotate(-90deg);}
+.hs-track{fill:none;stroke:rgba(255,255,255,0.08);stroke-width:10;}
+.hs-fill{fill:none;stroke-width:10;stroke-linecap:round;transition:stroke-dashoffset 2s cubic-bezier(0.4,0,0.2,1);}
+.hs-text{
+  position:absolute;inset:0;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+}
+.hs-val{font-family:var(--font-display);font-size:2.5rem;font-weight:800;}
+.hs-max{font-size:0.8rem;color:var(--text-muted);}
+.hs-grade{
+  font-family:var(--font-display);font-size:1.4rem;font-weight:700;
+  margin-bottom:6px;
+}
+.hs-desc{font-size:0.82rem;color:var(--text-secondary);text-align:center;max-width:220px;}
+
+/* ═══════════════════════════════════════════
+   RECOMMENDATIONS
+═══════════════════════════════════════════ */
+.rec-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px;}
+.rec-card{
+  background:var(--bg-glass);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:18px;
+  display:flex;flex-direction:column;gap:10px;
+  transition:all var(--transition);
+}
+.rec-card:hover{transform:translateY(-2px);border-color:var(--border-glow);}
+.rec-category{
+  display:flex;align-items:center;gap:8px;
+  font-size:0.75rem;font-weight:600;text-transform:uppercase;letter-spacing:0.08em;
+  font-family:var(--font-mono);
+}
+.rec-icon{width:30px;height:30px;border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0;}
+.rec-items{list-style:none;display:flex;flex-direction:column;gap:6px;}
+.rec-items li{font-size:0.8rem;color:var(--text-secondary);padding-left:12px;position:relative;}
+.rec-items li::before{content:'›';position:absolute;left:0;color:var(--accent-cyan);}
+
+/* ═══════════════════════════════════════════
+   DOCTOR SUGGESTIONS
+═══════════════════════════════════════════ */
+.doctor-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px;}
+.doctor-card{
+  background:var(--bg-glass);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:18px;
+  display:flex;align-items:flex-start;gap:14px;
+  transition:all var(--transition);
+}
+.doctor-card:hover{transform:translateY(-2px);border-color:var(--border-glow);}
+.doctor-avatar{
+  width:44px;height:44px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-size:1.2rem;flex-shrink:0;
+}
+.doctor-info h4{font-size:0.9rem;font-weight:600;margin-bottom:3px;}
+.doctor-info p{font-size:0.75rem;color:var(--text-secondary);}
+.urgency-badge{
+  display:inline-block;margin-top:6px;font-size:0.65rem;font-weight:600;
+  padding:2px 8px;border-radius:999px;text-transform:uppercase;letter-spacing:0.05em;
+}
+.urgency-routine{background:rgba(16,185,129,0.15);color:var(--accent-emerald);border:1px solid rgba(16,185,129,0.3);}
+.urgency-moderate{background:rgba(245,158,11,0.15);color:var(--accent-amber);border:1px solid rgba(245,158,11,0.3);}
+.urgency-immediate{background:rgba(244,63,94,0.15);color:var(--accent-rose);border:1px solid rgba(244,63,94,0.3);}
+
+/* ═══════════════════════════════════════════
+   CHARTS
+═══════════════════════════════════════════ */
+.chart-container{position:relative;height:260px;padding:8px 0;}
+.chart-tabs{display:flex;gap:8px;margin-bottom:16px;}
+.chart-tab{
+  font-size:0.75rem;font-weight:500;padding:6px 14px;border-radius:var(--radius-sm);
+  cursor:pointer;background:var(--bg-glass);border:1px solid var(--border);
+  color:var(--text-secondary);transition:all var(--transition);font-family:var(--font-mono);
+}
+.chart-tab.active{background:var(--accent-blue);border-color:var(--accent-blue);color:#fff;}
+
+/* ═══════════════════════════════════════════
+   NOTIFICATIONS
+═══════════════════════════════════════════ */
+.notif-container{
+  position:fixed;top:20px;right:20px;z-index:8888;
+  display:flex;flex-direction:column;gap:10px;pointer-events:none;
+}
+.notif{
+  background:var(--bg-card);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:12px 16px;
+  min-width:280px;max-width:340px;
+  display:flex;align-items:center;gap:12px;
+  backdrop-filter:blur(20px);pointer-events:all;
+  animation:notif-in 0.4s cubic-bezier(0.4,0,0.2,1);box-shadow:var(--shadow-card);
+}
+.notif.removing{animation:notif-out 0.35s ease forwards;}
+@keyframes notif-in{from{transform:translateX(120%);opacity:0}to{transform:translateX(0);opacity:1}}
+@keyframes notif-out{to{transform:translateX(120%);opacity:0}}
+.notif-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;}
+.notif-success .notif-dot{background:var(--accent-emerald);}
+.notif-warning .notif-dot{background:var(--accent-amber);}
+.notif-error .notif-dot{background:var(--accent-rose);}
+.notif-info .notif-dot{background:var(--accent-cyan);}
+.notif-msg{font-size:0.82rem;color:var(--text-primary);}
+
+/* ═══════════════════════════════════════════
+   CHATBOT
+═══════════════════════════════════════════ */
+.chatbot-toggle{
+  position:fixed;bottom:28px;right:28px;z-index:8000;
+  width:56px;height:56px;border-radius:50%;
+  background:var(--gradient-main);border:none;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:0 4px 20px rgba(0,212,255,0.4);
+  transition:all var(--transition);
+}
+.chatbot-toggle:hover{transform:scale(1.1);}
+.chatbot-toggle svg{width:24px;height:24px;color:#fff;}
+.chatbot-panel{
+  position:fixed;bottom:96px;right:28px;z-index:8000;
+  width:340px;height:420px;border-radius:var(--radius);
+  background:var(--bg-card);border:1px solid var(--border);
+  backdrop-filter:blur(20px);box-shadow:var(--shadow-card);
+  display:flex;flex-direction:column;overflow:hidden;
+  transform:translateY(20px) scale(0.95);opacity:0;pointer-events:none;
+  transition:all 0.35s cubic-bezier(0.4,0,0.2,1);
+}
+.chatbot-panel.open{transform:translateY(0) scale(1);opacity:1;pointer-events:all;}
+.chat-header{
+  padding:16px 20px;border-bottom:1px solid var(--border);
+  display:flex;align-items:center;gap:10px;
+  background:var(--gradient-card);
+}
+.chat-avatar{
+  width:36px;height:36px;border-radius:50%;
+  background:var(--gradient-main);display:flex;align-items:center;justify-content:center;
+  font-size:1rem;
+}
+.chat-header-text h4{font-size:0.9rem;font-weight:600;}
+.chat-header-text p{font-size:0.72rem;color:var(--text-secondary);}
+.chat-online{width:8px;height:8px;border-radius:50%;background:var(--accent-emerald);margin-left:auto;animation:pulse-dot 2s ease infinite;}
+.chat-messages{flex:1;overflow-y:auto;padding:16px;display:flex;flex-direction:column;gap:10px;scrollbar-width:thin;}
+.chat-msg{max-width:80%;padding:10px 14px;border-radius:12px;font-size:0.82rem;line-height:1.5;}
+.chat-msg.bot{background:var(--bg-glass);border:1px solid var(--border);align-self:flex-start;border-bottom-left-radius:4px;}
+.chat-msg.user{background:var(--accent-blue);color:#fff;align-self:flex-end;border-bottom-right-radius:4px;}
+.chat-input-row{padding:12px 16px;border-top:1px solid var(--border);display:flex;gap:8px;}
+.chat-input{
+  flex:1;background:var(--bg-glass);border:1px solid var(--border);
+  border-radius:var(--radius-sm);padding:8px 12px;
+  color:var(--text-primary);font-size:0.82rem;font-family:var(--font-body);
+}
+.chat-input:focus{outline:none;border-color:var(--accent-cyan);}
+.chat-send{
+  width:36px;height:36px;border-radius:var(--radius-sm);
+  background:var(--accent-blue);border:none;cursor:pointer;
+  display:flex;align-items:center;justify-content:center;
+  transition:all var(--transition);flex-shrink:0;
+}
+.chat-send:hover{background:#1d4ed8;}
+.chat-send svg{width:16px;height:16px;color:#fff;}
+.chat-suggestions{display:flex;flex-direction:column;gap:4px;margin-top:6px;}
+.chat-sug{
+  font-size:0.72rem;color:var(--accent-cyan);cursor:pointer;
+  padding:4px 6px;border-radius:6px;transition:background var(--transition);
+}
+.chat-sug:hover{background:var(--bg-glass);}
+
+/* ═══════════════════════════════════════════
+   FILE UPLOAD
+═══════════════════════════════════════════ */
+.upload-zone{
+  border:2px dashed var(--border);border-radius:var(--radius-sm);
+  padding:32px;text-align:center;cursor:pointer;
+  transition:all var(--transition);
+  background:var(--bg-glass);
+}
+.upload-zone:hover,.upload-zone.drag{
+  border-color:var(--accent-cyan);
+  background:rgba(0,212,255,0.04);
+}
+.upload-zone svg{width:36px;height:36px;color:var(--text-muted);margin-bottom:12px;}
+.upload-zone h4{font-size:0.9rem;font-weight:600;margin-bottom:4px;}
+.upload-zone p{font-size:0.78rem;color:var(--text-muted);}
+
+/* ═══════════════════════════════════════════
+   COMPARISON TABLE
+═══════════════════════════════════════════ */
+.comparison-table{width:100%;border-collapse:separate;border-spacing:0;font-size:0.82rem;}
+.comparison-table th{
+  text-align:left;padding:10px 16px;
+  font-family:var(--font-mono);font-size:0.7rem;text-transform:uppercase;letter-spacing:0.1em;
+  color:var(--text-muted);border-bottom:1px solid var(--border);
+  background:var(--bg-glass);
+}
+.comparison-table td{padding:10px 16px;border-bottom:1px solid rgba(255,255,255,0.04);}
+.comparison-table tr:last-child td{border-bottom:none;}
+.delta-pos{color:var(--accent-emerald);font-weight:600;font-family:var(--font-mono);}
+.delta-neg{color:var(--accent-rose);font-weight:600;font-family:var(--font-mono);}
+.delta-neutral{color:var(--text-muted);font-family:var(--font-mono);}
+
+/* ═══════════════════════════════════════════
+   LANGUAGE SELECTOR
+═══════════════════════════════════════════ */
+.lang-selector{
+  display:flex;gap:6px;align-items:center;
+}
+.lang-btn{
+  font-size:0.72rem;padding:4px 10px;border-radius:999px;cursor:pointer;
+  background:var(--bg-glass);border:1px solid var(--border);
+  color:var(--text-secondary);transition:all var(--transition);font-family:var(--font-mono);
+}
+.lang-btn.active{background:var(--accent-blue);border-color:var(--accent-blue);color:#fff;}
+
+/* ═══════════════════════════════════════════
+   VOICE CONTROLS
+═══════════════════════════════════════════ */
+.voice-panel{
+  display:flex;align-items:center;gap:12px;flex-wrap:wrap;
+}
+.voice-wave{display:flex;align-items:center;gap:3px;height:24px;}
+.voice-bar{width:3px;border-radius:999px;background:var(--accent-cyan);}
+.voice-bar:nth-child(1){animation:voice-wave 0.8s ease 0s infinite;height:8px;}
+.voice-bar:nth-child(2){animation:voice-wave 0.8s ease 0.1s infinite;height:16px;}
+.voice-bar:nth-child(3){animation:voice-wave 0.8s ease 0.2s infinite;height:24px;}
+.voice-bar:nth-child(4){animation:voice-wave 0.8s ease 0.1s infinite;height:16px;}
+.voice-bar:nth-child(5){animation:voice-wave 0.8s ease 0s infinite;height:8px;}
+@keyframes voice-wave{0%,100%{transform:scaleY(0.4)}50%{transform:scaleY(1)}}
+.voice-wave{display:none;}
+.voice-wave.speaking{display:flex;}
+
+/* ═══════════════════════════════════════════
+   FOOTER
+═══════════════════════════════════════════ */
+.footer{
+  border-top:1px solid var(--border);padding:32px;
+  display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:24px;
+  background:var(--bg-glass);border-radius:var(--radius);margin-top:8px;
+}
+.footer-section h5{
+  font-family:var(--font-display);font-size:0.85rem;font-weight:700;
+  margin-bottom:10px;color:var(--accent-cyan);
+}
+.footer-section p,.footer-section li{
+  font-size:0.75rem;color:var(--text-muted);line-height:1.7;list-style:none;
+}
+.footer-disclaimer{
+  grid-column:1/-1;border-top:1px solid var(--border);padding-top:16px;
+  font-size:0.72rem;color:var(--text-muted);line-height:1.6;
+}
+
+/* ═══════════════════════════════════════════
+   SECTIONS / TABS
+═══════════════════════════════════════════ */
+.section{display:none;}
+.section.active{display:block;}
+
+/* ═══════════════════════════════════════════
+   RESPONSIVE
+═══════════════════════════════════════════ */
+@media(max-width:900px){
+  .app-grid{grid-template-columns:1fr;}
+  .sidebar{position:fixed;left:-270px;top:0;z-index:5000;background:var(--bg-secondary);
+    width:260px;transition:left var(--transition);padding:80px 0 28px;}
+  .sidebar.open{left:0;}
+  .mobile-nav-btn{
+    display:flex;position:fixed;top:16px;left:16px;z-index:5001;
+    width:40px;height:40px;background:var(--bg-card);border:1px solid var(--border);
+    border-radius:var(--radius-sm);align-items:center;justify-content:center;cursor:pointer;
+    backdrop-filter:blur(10px);
+  }
+  .sidebar-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,0.5);z-index:4999;}
+  .sidebar-overlay.open{display:block;}
+}
+@media(min-width:901px){.mobile-nav-btn,.sidebar-overlay{display:none!important;}}
+@media(max-width:600px){
+  .params-grid{grid-template-columns:1fr;}
+  .risk-grid{grid-template-columns:repeat(2,1fr);}
+  .header-stats{gap:12px;}
+  .h-stat{padding:8px 12px;}
+}
+
+/* ═══════════════════════════════════════════
+   ANIMATIONS
+═══════════════════════════════════════════ */
+.fade-up{animation:fade-up 0.5s ease both;}
+@keyframes fade-up{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+.stagger-1{animation-delay:0.1s}
+.stagger-2{animation-delay:0.2s}
+.stagger-3{animation-delay:0.3s}
+.stagger-4{animation-delay:0.4s}
+
+.analysis-overlay{
+  display:none;position:fixed;inset:0;z-index:8000;
+  background:rgba(6,11,20,0.92);backdrop-filter:blur(10px);
+  align-items:center;justify-content:center;flex-direction:column;gap:20px;
+}
+.analysis-overlay.active{display:flex;}
+.analysis-text{font-family:var(--font-display);font-size:1.2rem;color:var(--accent-cyan);letter-spacing:0.05em;}
+.analysis-sub{font-size:0.82rem;color:var(--text-muted);font-family:var(--font-mono);}
+
+/* scroll bar */
+::-webkit-scrollbar{width:5px;height:5px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:rgba(255,255,255,0.12);border-radius:999px;}
+
+/* section grid */
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:20px;}
+@media(max-width:750px){.two-col{grid-template-columns:1fr;}}
+
+.section-gap{display:flex;flex-direction:column;gap:20px;}
+
+/* ═══════════════════════════════════════════
+   SCORE CARD ROW
+═══════════════════════════════════════════ */
+.score-row{display:grid;grid-template-columns:auto 1fr;gap:20px;align-items:center;}
+@media(max-width:600px){.score-row{grid-template-columns:1fr;justify-items:center;}}
+.score-detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.score-detail-item{
+  background:var(--bg-glass);border:1px solid var(--border);border-radius:var(--radius-sm);
+  padding:12px;
+}
+.sd-label{font-size:0.7rem;color:var(--text-muted);font-family:var(--font-mono);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:4px;}
+.sd-val{font-family:var(--font-display);font-size:1.1rem;font-weight:700;}
+</style>
+</head>
+<body>
+
+<!-- ECG Background Canvas -->
+<canvas class="ecg-canvas" id="ecgCanvas"></canvas>
+
+<!-- Loading Screen -->
+<div id="loading-screen">
+  <div class="loader-logo">
+    <svg viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <path d="M14 2L25 8.5V19.5L14 26L3 19.5V8.5L14 2Z" stroke="url(#g1)" stroke-width="1.5"/>
+      <path d="M6 14H10L12 10L15 18L17 14H22" stroke="url(#g1)" stroke-width="1.5" stroke-linecap="round"/>
+      <defs><linearGradient id="g1" x1="0" y1="0" x2="28" y2="28"><stop stop-color="#00d4ff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
+    </svg>
+    MedScan AI
+  </div>
+  <div class="loader-pulse"><div class="loader-pulse-dot"></div></div>
+  <div class="loader-bar"><div class="loader-bar-fill"></div></div>
+  <div class="loader-text" id="loaderText">Initializing diagnostic engine...</div>
+</div>
+
+<!-- Analysis Overlay -->
+<div class="analysis-overlay" id="analysisOverlay">
+  <div class="loader-pulse" style="width:60px;height:60px;"><div class="loader-pulse-dot"></div></div>
+  <div class="analysis-text">AI Analyzing Your Report</div>
+  <div class="analysis-sub" id="analysisStep">Validating parameters...</div>
+  <div class="loader-bar" style="width:320px;"><div class="loader-bar-fill" id="analysisBar"></div></div>
+</div>
+
+<!-- Notification Container -->
+<div class="notif-container" id="notifContainer"></div>
+
+<!-- Mobile Nav Button -->
+<button class="mobile-nav-btn" id="mobileNavBtn" onclick="toggleSidebar()">
+  <svg fill="none" stroke="currentColor" viewBox="0 0 24 24" width="20" height="20"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg>
+</button>
+<div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+
+<!-- App Wrapper -->
+<div class="app-wrapper">
+<div class="app-grid">
+
+<!-- ═══════════ SIDEBAR ═══════════ -->
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-logo">
+    <svg viewBox="0 0 28 28" fill="none">
+      <path d="M14 2L25 8.5V19.5L14 26L3 19.5V8.5L14 2Z" stroke="url(#gs)" stroke-width="1.5"/>
+      <path d="M6 14H10L12 10L15 18L17 14H22" stroke="url(#gs)" stroke-width="1.5" stroke-linecap="round"/>
+      <defs><linearGradient id="gs" x1="0" y1="0" x2="28" y2="28"><stop stop-color="#00d4ff"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs>
+    </svg>
+    MedScan AI
+  </div>
+
+  <div class="sidebar-section" data-i18n="secMain">Main</div>
+  <div class="nav-item active" onclick="showSection('dashboard')">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1" stroke-width="1.5"/><rect x="14" y="3" width="7" height="7" rx="1" stroke-width="1.5"/><rect x="14" y="14" width="7" height="7" rx="1" stroke-width="1.5"/><rect x="3" y="14" width="7" height="7" rx="1" stroke-width="1.5"/></svg>
+    <span data-i18n="navDashboard">Dashboard</span>
+  </div>
+  <div class="nav-item" onclick="showSection('input')">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-width="1.5" stroke-linecap="round"/></svg>
+    <span data-i18n="navEnterReport">Enter Report</span>
+  </div>
+  <div class="nav-item" onclick="showSection('analysis')">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" stroke-width="1.5" stroke-linecap="round"/></svg>
+    <span data-i18n="navRiskAnalysis">Risk Analysis</span>
+    <span class="sidebar-badge" id="riskBadge">—</span>
+  </div>
+  <div class="nav-item" onclick="showSection('recommendations')">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-width="1.5" stroke-linecap="round"/></svg>
+    <span data-i18n="navRecommendations">Recommendations</span>
+  </div>
+
+  <div class="sidebar-section" data-i18n="secInsights">Insights</div>
+  <div class="nav-item" onclick="showSection('trends')">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M7 12l3-3 3 3 4-4M8 21l4-4 4 4M3 4h18M4 4v16" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span data-i18n="navTrends">Trends & Charts</span>
+  </div>
+  <div class="nav-item" onclick="showSection('compare')">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" stroke-width="1.5" stroke-linecap="round"/></svg>
+    <span data-i18n="navCompare">Compare Reports</span>
+  </div>
+
+  <div class="sidebar-section" data-i18n="secTools">Tools</div>
+  <div class="nav-item" onclick="showSection('upload')">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" stroke-width="1.5" stroke-linecap="round"/></svg>
+    <span data-i18n="navOCR">OCR Upload</span>
+  </div>
+  <div class="nav-item" onclick="exportPDF()">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-width="1.5" stroke-linecap="round"/></svg>
+    <span data-i18n="navExportPDF">Export PDF</span>
+  </div>
+  <div class="nav-item critical" onclick="showSection('doctors')">
+    <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" stroke-width="1.5" stroke-linecap="round"/></svg>
+    <span data-i18n="navDoctorAdvice">Doctor Advice</span>
+    <span class="sidebar-badge" id="doctorBadge">0</span>
+  </div>
+
+  <div class="sidebar-footer">
+    <div class="theme-toggle" onclick="toggleTheme()">
+      <div class="toggle-track"><div class="toggle-thumb"></div></div>
+      <span id="themeLabel" data-i18n="lightMode">Light Mode</span>
+    </div>
+    <div style="margin-top:12px">
+      <div class="lang-selector">
+        <span style="font-size:0.72rem;color:var(--text-muted);">Lang:</span>
+        <button class="lang-btn active" onclick="setLang('en')">EN</button>
+        <button class="lang-btn" onclick="setLang('hi')">HI</button>
+        <button class="lang-btn" onclick="setLang('kn')">KN</button>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- ═══════════ MAIN CONTENT ═══════════ -->
+<main class="main-content">
+
+<!-- Emergency Banner -->
+<div class="emergency-banner" id="emergencyBanner">
+  <div class="emergency-icon">
+    <svg fill="none" stroke="#fff" viewBox="0 0 24 24" width="22" height="22"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" stroke-width="2" stroke-linecap="round"/></svg>
+  </div>
+  <div class="emergency-text">
+    <h3>⚠ Critical Values Detected</h3>
+    <p id="emergencyMsg">One or more parameters require immediate medical attention. Consult a physician immediately.</p>
+  </div>
+</div>
+
+<!-- ─── DASHBOARD SECTION ─── -->
+<div class="section active" id="section-dashboard">
+  <div class="page-header fade-up">
+    <h1 data-i18n="dashTitle">Health Dashboard</h1>
+    <p data-i18n="dashSubtitle">Comprehensive AI-powered lab report analysis platform</p>
+    <div class="header-stats">
+      <div class="h-stat">
+        <span class="h-stat-val" id="totalReports">0</span>
+        <span class="h-stat-label" data-i18n="statReports">Reports Analyzed</span>
+      </div>
+      <div class="h-stat">
+        <span class="h-stat-val" id="avgScore">—</span>
+        <span class="h-stat-label" data-i18n="statAvgScore">Avg Health Score</span>
+      </div>
+      <div class="h-stat">
+        <span class="h-stat-val" id="abnormalCount">—</span>
+        <span class="h-stat-label" data-i18n="statAbnormal">Abnormal Params</span>
+      </div>
+      <div class="h-stat">
+        <span class="h-stat-val" id="lastDate">—</span>
+        <span class="h-stat-label" data-i18n="statLastDate">Last Analysis</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="two-col fade-up stagger-1">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" stroke-width="1.5"/><path d="M12 6v6l4 2" stroke-width="1.5" stroke-linecap="round"/></svg>
+          Overall Health Score
+        </div>
+      </div>
+      <div class="card-body">
+        <div class="score-row">
+          <div class="health-score-wrap">
+            <div class="health-score-ring">
+              <svg class="hs-svg" viewBox="0 0 160 160">
+                <circle class="hs-track" cx="80" cy="80" r="68"/>
+                <circle class="hs-fill" id="hsFill" cx="80" cy="80" r="68" stroke-dasharray="427.26" stroke-dashoffset="427.26" stroke="url(#hsGrad)"/>
+                <defs>
+                  <linearGradient id="hsGrad" x1="0" y1="0" x2="1" y2="1">
+                    <stop stop-color="#00d4ff"/><stop offset="1" stop-color="#10b981"/>
+                  </linearGradient>
+                </defs>
+              </svg>
+              <div class="hs-text">
+                <span class="hs-val" id="hsVal">—</span>
+                <span class="hs-max">/100</span>
+              </div>
+            </div>
+            <div class="hs-grade" id="hsGrade">No Report</div>
+            <div class="hs-desc" id="hsDesc">Enter your lab values to get a personalized health score.</div>
+          </div>
+          <div class="score-detail-grid">
+            <div class="score-detail-item">
+              <div class="sd-label">Status</div>
+              <div class="sd-val" id="sdStatus" style="color:var(--text-muted)">Pending</div>
+            </div>
+            <div class="score-detail-item">
+              <div class="sd-label">Abnormal</div>
+              <div class="sd-val" id="sdAbnormal" style="color:var(--text-muted)">0</div>
+            </div>
+            <div class="score-detail-item">
+              <div class="sd-label">Critical</div>
+              <div class="sd-val" id="sdCritical" style="color:var(--text-muted)">0</div>
+            </div>
+            <div class="score-detail-item">
+              <div class="sd-label">Normal</div>
+              <div class="sd-val" id="sdNormal" style="color:var(--text-muted)">0</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M13 10V3L4 14h7v7l9-11h-7z" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Quick Actions
+        </div>
+      </div>
+      <div class="card-body" style="display:flex;flex-direction:column;gap:12px;">
+        <button class="btn btn-primary" onclick="showSection('input')">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 4v16m8-8H4" stroke-width="2" stroke-linecap="round"/></svg>
+          <span data-i18n="btnEnterLab">Enter Lab Values</span>
+        </button>
+        <button class="btn btn-ghost" onclick="showSection('upload')">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span data-i18n="btnUploadOCR">Upload Lab Report (OCR)</span>
+        </button>
+        <button class="btn btn-ghost" onclick="startVoice()">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M19 11a7 7 0 01-7 7m0 0a7 7 0 01-7-7m7 7v4m0 0H8m4 0h4m-4-8a3 3 0 01-3-3V5a3 3 0 016 0v6a3 3 0 01-3 3z" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span data-i18n="btnReadAloud">Read Report Aloud</span>
+        </button>
+        <button class="btn btn-ghost" onclick="exportPDF()">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" stroke-width="1.5" stroke-linecap="round"/></svg>
+          <span data-i18n="btnExportPDF">Export PDF Report</span>
+        </button>
+        <div class="voice-panel" style="margin-top:4px;">
+          <div class="voice-wave" id="voiceWave">
+            <div class="voice-bar"></div><div class="voice-bar"></div>
+            <div class="voice-bar"></div><div class="voice-bar"></div>
+            <div class="voice-bar"></div>
+          </div>
+          <span style="font-size:0.78rem;color:var(--text-muted);" id="voiceStatus"></span>
+          <button class="btn btn-ghost btn-sm" onclick="stopVoice()" id="stopVoiceBtn" style="display:none">Stop Voice</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ─── INPUT SECTION ─── -->
+<div class="section" id="section-input">
+  <div class="card fade-up">
+    <div class="card-header">
+      <div class="card-title">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" stroke-width="1.5" stroke-linecap="round"/></svg>
+        Patient Information
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="form-grid">
+        <div class="form-group">
+          <label data-i18n="lblPatientName">Patient Name</label>
+          <input class="form-input" type="text" id="patientName" placeholder="Full name">
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblAge">Age</label>
+          <input class="form-input" type="number" id="patientAge" placeholder="Years" min="1" max="120">
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblGender">Gender</label>
+          <select class="form-select" id="patientGender">
+            <option value="" data-i18n="optSelect">Select</option>
+            <option value="male" data-i18n="optMale">Male</option>
+            <option value="female" data-i18n="optFemale">Female</option>
+            <option value="other" data-i18n="optOther">Other</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblReportDate">Report Date</label>
+          <input class="form-input" type="date" id="reportDate">
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblWeight">Weight (kg)</label>
+          <input class="form-input" type="number" id="patientWeight" placeholder="kg" step="0.1">
+        </div>
+        <div class="form-group">
+          <label data-i18n="lblHeight">Height (cm)</label>
+          <input class="form-input" type="number" id="patientHeight" placeholder="cm">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card fade-up stagger-1">
+    <div class="card-header">
+      <div class="card-title">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" stroke-width="1.5" stroke-linecap="round"/></svg>
+        Laboratory Parameters
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button class="btn btn-ghost btn-sm" onclick="fillSample()" data-i18n="btnLoadSample">Load Sample</button>
+        <button class="btn btn-ghost btn-sm" onclick="clearForm()" data-i18n="btnClear">Clear</button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="params-grid" id="paramGrid"></div>
+    </div>
+  </div>
+
+  <div class="card fade-up stagger-2">
+    <div class="card-body" style="display:flex;justify-content:center;gap:16px;flex-wrap:wrap;">
+      <button class="btn btn-primary" onclick="analyzeReport()">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <span data-i18n="btnAnalyzeAI">Analyze with AI</span>
+      </button>
+      <button class="btn btn-ghost" onclick="showSection('dashboard')" data-i18n="btnViewDashboard">View Dashboard</button>
+    </div>
+  </div>
+</div>
+
+<!-- ─── RISK ANALYSIS SECTION ─── -->
+<div class="section" id="section-analysis">
+  <div class="card fade-up">
+    <div class="card-header">
+      <div class="card-title">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" stroke-width="1.5" stroke-linecap="round"/></svg>
+        AI Health Risk Assessment
+      </div>
+      <span style="font-size:0.75rem;color:var(--text-muted);font-family:var(--font-mono);">Intelligent multi-parameter scoring</span>
+    </div>
+    <div class="card-body">
+      <div class="risk-grid" id="riskGrid">
+        <!-- Filled by JS -->
+      </div>
+    </div>
+  </div>
+
+  <div class="card fade-up stagger-1">
+    <div class="card-header">
+      <div class="card-title">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" stroke-width="1.5" stroke-linecap="round"/></svg>
+        Detailed Parameter Analysis
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="params-grid" id="paramResults"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ─── RECOMMENDATIONS SECTION ─── -->
+<div class="section" id="section-recommendations">
+  <div class="card fade-up">
+    <div class="card-header">
+      <div class="card-title">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-width="1.5" stroke-linecap="round"/></svg>
+        Personalized Health Recommendations
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="rec-grid" id="recGrid">
+        <div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:32px;">
+          <div style="font-size:2rem;margin-bottom:8px;">🔬</div>
+          Analyze your report to get personalized recommendations.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ─── DOCTORS SECTION ─── -->
+<div class="section" id="section-doctors">
+  <div class="card fade-up">
+    <div class="card-header">
+      <div class="card-title">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" stroke-width="1.5" stroke-linecap="round"/></svg>
+        Specialist Consultation Recommendations
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="doctor-grid" id="doctorGrid">
+        <div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:32px;">
+          <div style="font-size:2rem;margin-bottom:8px;">👨‍⚕️</div>
+          Analyze your report to get doctor recommendations.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ─── TRENDS SECTION ─── -->
+<div class="section" id="section-trends">
+  <div class="section-gap">
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M7 12l3-3 3 3 4-4" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          Blood Glucose Trend
+        </div>
+        <div class="chart-tabs">
+          <button class="chart-tab active" onclick="setChartPeriod('glucose','week',this)">Week</button>
+          <button class="chart-tab" onclick="setChartPeriod('glucose','month',this)">Month</button>
+          <button class="chart-tab" onclick="setChartPeriod('glucose','year',this)">Year</button>
+        </div>
+      </div>
+      <div class="card-body"><div class="chart-container"><canvas id="glucoseChart"></canvas></div></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" stroke-width="1.5" stroke-linecap="round"/></svg>
+          Cholesterol Trend
+        </div>
+        <div class="chart-tabs">
+          <button class="chart-tab active" onclick="setChartPeriod('chol','week',this)">Week</button>
+          <button class="chart-tab" onclick="setChartPeriod('chol','month',this)">Month</button>
+          <button class="chart-tab" onclick="setChartPeriod('chol','year',this)">Year</button>
+        </div>
+      </div>
+      <div class="card-body"><div class="chart-container"><canvas id="cholChart"></canvas></div></div>
+    </div>
+    <div class="card">
+      <div class="card-header">
+        <div class="card-title">
+          <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" stroke-width="1.5"/><path d="M12 2v4m0 12v4M4.22 4.22l2.83 2.83m9.9 9.9l2.83 2.83M2 12h4m12 0h4M4.22 19.78l2.83-2.83m9.9-9.9l2.83-2.83" stroke-width="1.5" stroke-linecap="round"/></svg>
+          Hemoglobin Trend
+        </div>
+      </div>
+      <div class="card-body"><div class="chart-container"><canvas id="hemoChart"></canvas></div></div>
+    </div>
+  </div>
+</div>
+
+<!-- ─── COMPARE SECTION ─── -->
+<div class="section" id="section-compare">
+  <div class="card fade-up">
+    <div class="card-header">
+      <div class="card-title">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 17V7m0 10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2h2a2 2 0 012 2m0 10a2 2 0 002 2h2a2 2 0 002-2M9 7a2 2 0 012-2h2a2 2 0 012 2m0 10V7m0 10a2 2 0 002 2h2a2 2 0 002-2V7a2 2 0 00-2-2h-2a2 2 0 00-2 2" stroke-width="1.5" stroke-linecap="round"/></svg>
+        Historical Report Comparison
+      </div>
+    </div>
+    <div class="card-body">
+      <div id="compareContent">
+        <div style="text-align:center;color:var(--text-muted);padding:40px;">
+          <div style="font-size:2rem;margin-bottom:8px;">📊</div>
+          Analyze at least 2 reports to enable comparison.
+          <br><br>
+          <button class="btn btn-ghost" onclick="loadDemoComparison()">Load Demo Comparison</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ─── OCR UPLOAD SECTION ─── -->
+<div class="section" id="section-upload">
+  <div class="card fade-up">
+    <div class="card-header">
+      <div class="card-title">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" stroke-width="1.5" stroke-linecap="round"/></svg>
+        OCR Lab Report Upload
+      </div>
+    </div>
+    <div class="card-body" style="display:flex;flex-direction:column;gap:20px;">
+      <div class="upload-zone" id="uploadZone" onclick="document.getElementById('fileInput').click()" ondragover="handleDragOver(event)" ondragleave="handleDragLeave(event)" ondrop="handleDrop(event)">
+        <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M9 13h6m-3-3v6m-9 1V7a2 2 0 012-2h6l2 2h6a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z" stroke-width="1.5" stroke-linecap="round"/></svg>
+        <h4>Drop lab report image or PDF here</h4>
+        <p>Supports JPG, PNG, PDF • OCR will auto-extract values</p>
+        <input type="file" id="fileInput" accept="image/*,.pdf" style="display:none" onchange="handleFileUpload(event)">
+      </div>
+      <div id="ocrStatus" style="display:none;" class="card" style="padding:16px;">
+        <div id="ocrStatusText" style="font-size:0.85rem;color:var(--text-secondary);padding:12px;">Processing...</div>
+      </div>
+      <div style="border-top:1px solid var(--border);padding-top:16px;">
+        <p style="font-size:0.78rem;color:var(--text-muted);margin-bottom:12px;">Note: OCR accuracy depends on image quality. Please verify extracted values before analysis. Tesseract.js processes locally — no data is uploaded to servers.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ─── FOOTER ─── -->
+<div class="footer fade-up">
+  <div class="footer-section">
+    <h5>MedScan AI</h5>
+    <p>An advanced AI-powered lab report analyzer for educational and informational purposes. Built with modern web technologies.</p>
+  </div>
+  <div class="footer-section">
+    <h5>Clinical References</h5>
+    <ul>
+      <li>WHO Clinical Guidelines 2024</li>
+      <li>ADA Standards of Medical Care</li>
+      <li>ACC/AHA Cholesterol Guidelines</li>
+      <li>KDIGO Kidney Disease Guidelines</li>
+    </ul>
+  </div>
+  <div class="footer-section">
+    <h5>Technology</h5>
+    <ul>
+      <li>Chart.js — Trend Visualization</li>
+      <li>jsPDF — PDF Generation</li>
+      <li>Web Speech API — Voice</li>
+      <li>Tesseract.js — OCR Engine</li>
+    </ul>
+  </div>
+  <div class="footer-disclaimer">
+    ⚠ <strong>Medical Disclaimer:</strong> MedScan AI is designed for educational and informational purposes only. Results and recommendations are not a substitute for professional medical advice, diagnosis, or treatment. Always consult a qualified healthcare provider for medical decisions. Reference ranges may vary by laboratory and individual factors.
+  </div>
+</div>
+
+</main>
+</div>
+</div>
+
+<!-- Chatbot -->
+<button class="chatbot-toggle" onclick="toggleChat()" title="AI Health Assistant">
+  <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" stroke-width="1.5" stroke-linecap="round"/></svg>
+</button>
+<div class="chatbot-panel" id="chatPanel">
+  <div class="chat-header">
+    <div class="chat-avatar">🤖</div>
+    <div class="chat-header-text">
+      <h4>MedScan Assistant</h4>
+      <p>AI Health Q&A</p>
+    </div>
+    <div class="chat-online"></div>
+  </div>
+  <div class="chat-messages" id="chatMessages">
+    <div class="chat-msg bot">Hello! I'm your AI health assistant. Ask me anything about your lab results or health topics.</div>
+    <div class="chat-suggestions">
+      <div class="chat-sug" onclick="sendChatSug(this)">What does high glucose mean?</div>
+      <div class="chat-sug" onclick="sendChatSug(this)">How to improve cholesterol?</div>
+      <div class="chat-sug" onclick="sendChatSug(this)">What foods help anemia?</div>
+      <div class="chat-sug" onclick="sendChatSug(this)">What is a normal BMI?</div>
+    </div>
+  </div>
+  <div class="chat-input-row">
+    <input class="chat-input" id="chatInput" placeholder="Ask a health question..." onkeydown="if(event.key==='Enter')sendChat()">
+    <button class="chat-send" onclick="sendChat()">
+      <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════
+   PARAMETER DEFINITIONS
+═══════════════════════════════════════════ */
+const PARAMS = [
+  {id:'glucose',name:'Blood Glucose',unit:'mg/dL',min:70,max:100,critLow:50,critHigh:400,category:'metabolic',
+   desc:'Primary energy source; elevated levels may indicate diabetes or insulin resistance.',
+   risks:'Chronic hyperglycemia leads to nerve damage, kidney disease, cardiovascular disease, and retinopathy.'},
+  {id:'hemoglobin',name:'Hemoglobin',unit:'g/dL',min:12,max:17,critLow:7,critHigh:20,
+   maleMin:13.5,maleMax:17.5,femaleMin:12,femaleMax:15.5,category:'blood',
+   desc:'Oxygen-carrying protein in red blood cells. Low levels indicate anemia.',
+   risks:'Anemia causes fatigue, weakness, shortness of breath. High levels may indicate polycythemia.'},
+  {id:'cholesterol',name:'Total Cholesterol',unit:'mg/dL',min:0,max:200,critHigh:300,warnHigh:240,category:'lipid',
+   desc:'Total blood cholesterol. Desirable <200 mg/dL for cardiovascular health.',
+   risks:'High cholesterol increases risk of atherosclerosis, heart attack, and stroke.'},
+  {id:'hdl',name:'HDL Cholesterol',unit:'mg/dL',min:40,max:999,critLow:30,warnLow:40,category:'lipid',
+   desc:'Good cholesterol — removes bad cholesterol. Higher is better.',
+   risks:'Low HDL increases cardiovascular risk significantly.'},
+  {id:'ldl',name:'LDL Cholesterol',unit:'mg/dL',min:0,max:130,critHigh:190,warnHigh:160,category:'lipid',
+   desc:'Bad cholesterol that builds plaque in arteries. <100 mg/dL optimal.',
+   risks:'High LDL major risk factor for heart disease and stroke.'},
+  {id:'triglycerides',name:'Triglycerides',unit:'mg/dL',min:0,max:150,critHigh:500,warnHigh:200,category:'lipid',
+   desc:'Blood fats from food. High levels associated with metabolic syndrome.',
+   risks:'Very high levels risk pancreatitis; elevated levels increase cardiac risk.'},
+  {id:'wbc',name:'WBC Count',unit:'×10³/μL',min:4,max:11,critLow:2,critHigh:20,category:'blood',
+   desc:'White blood cells defend against infection and disease.',
+   risks:'Low: increased infection risk. High: may indicate infection, inflammation, or leukemia.'},
+  {id:'rbc',name:'RBC Count',unit:'×10⁶/μL',min:4.2,max:5.4,critLow:3,critHigh:6.5,
+   maleMin:4.5,maleMax:5.9,femaleMin:4.0,femaleMax:5.2,category:'blood',
+   desc:'Red blood cells carry oxygen throughout the body.',
+   risks:'Low RBC causes anemia. High RBC (polycythemia) increases clotting risk.'},
+  {id:'platelets',name:'Platelet Count',unit:'×10³/μL',min:150,max:400,critLow:50,critHigh:800,category:'blood',
+   desc:'Cell fragments that form clots to stop bleeding.',
+   risks:'Low: bleeding risk (thrombocytopenia). High: clotting risk (thrombocytosis).'},
+  {id:'vitaminD',name:'Vitamin D',unit:'ng/mL',min:30,max:100,critLow:12,warnLow:20,category:'vitamins',
+   desc:'Essential for calcium absorption, bone health, and immune function.',
+   risks:'Deficiency causes bone loss, muscle weakness, and immune impairment.'},
+  {id:'calcium',name:'Calcium',unit:'mg/dL',min:8.5,max:10.5,critLow:7,critHigh:13,category:'electrolytes',
+   desc:'Essential mineral for bones, nerve function, and muscle contraction.',
+   risks:'Low: tetany, muscle cramps. High: kidney stones, cardiac arrhythmias.'},
+  {id:'creatinine',name:'Creatinine',unit:'mg/dL',min:0.6,max:1.2,critHigh:5,warnHigh:1.5,
+   maleMin:0.7,maleMax:1.3,femaleMin:0.5,femaleMax:1.1,category:'kidney',
+   desc:'Waste product filtered by kidneys. Elevated levels indicate reduced kidney function.',
+   risks:'Kidney disease, uremia, and cardiovascular complications with chronically elevated levels.'},
+  {id:'uricAcid',name:'Uric Acid',unit:'mg/dL',min:3.4,max:7.0,critHigh:10,warnHigh:7,
+   maleMin:3.4,maleMax:7.0,femaleMin:2.4,femaleMax:6.0,category:'metabolic',
+   desc:'Waste product from purine metabolism. Excess causes gout.',
+   risks:'Gout, kidney stones, and increased cardiovascular risk with elevated levels.'},
+  {id:'bmi',name:'BMI',unit:'kg/m²',min:18.5,max:24.9,critLow:15,critHigh:40,warnLow:18.5,warnHigh:25,category:'anthropometric',
+   desc:'Body Mass Index — measure of body fat based on height and weight.',
+   risks:'Under/overweight increases risk of metabolic syndrome, diabetes, cardiovascular disease.'}
+];
+
+/* ═══════════════════════════════════════════
+   STATE
+═══════════════════════════════════════════ */
+let analysisResults = {};
+let lastReport = null;
+let charts = {};
+let speechSynth = window.speechSynthesis;
+let currentLang = 'en';
+let currentTheme = localStorage.getItem('medTheme') || 'dark';
+let totalReports = parseInt(localStorage.getItem('totalReports') || '0');
+let chatOpen = false;
+let voiceSpeaking = false;
+
+/* ═══════════════════════════════════════════
+   INIT
+═══════════════════════════════════════════ */
+document.addEventListener('DOMContentLoaded', () => {
+  document.documentElement.setAttribute('data-theme', currentTheme);
+  updateThemeLabel();
+  renderParamGrid();
+  initECG();
+  initCharts();
+  document.getElementById('reportDate').value = new Date().toISOString().split('T')[0];
+  updateDashboardStats();
+
+  // Loading screen
+  const loaderTexts = [
+    'Initializing diagnostic engine...',
+    'Loading clinical reference data...',
+    'Calibrating risk algorithms...',
+    'Preparing AI analysis modules...',
+    'Ready!'
+  ];
+  let li = 0;
+  const lt = setInterval(() => {
+    li++;
+    if(li < loaderTexts.length) document.getElementById('loaderText').textContent = loaderTexts[li];
+    else clearInterval(lt);
+  }, 500);
+
+  setTimeout(() => {
+    document.getElementById('loading-screen').classList.add('hidden');
+  }, 2800);
+});
+
+/* ═══════════════════════════════════════════
+   ECG CANVAS ANIMATION
+═══════════════════════════════════════════ */
+function initECG() {
+  const canvas = document.getElementById('ecgCanvas');
+  const ctx = canvas.getContext('2d');
+  let t = 0;
+
+  function resize() {
+    canvas.width = window.innerWidth;
+    canvas.height = window.innerHeight;
+  }
+  resize();
+  window.addEventListener('resize', resize);
+
+  function ecgPoint(x, period) {
+    const phase = (x / period) % 1;
+    if(phase < 0.3) return Math.sin(phase * Math.PI * 2) * 8;
+    if(phase < 0.35) return -15;
+    if(phase < 0.4) return 60;
+    if(phase < 0.45) return -20;
+    if(phase < 0.5) return 10;
+    if(phase < 0.6) return Math.sin((phase - 0.5) * Math.PI * 10) * 15;
+    return 0;
+  }
+
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
+    ctx.strokeStyle = isDark ? '#00d4ff' : '#2563eb';
+    ctx.lineWidth = 1.5;
+
+    [canvas.height * 0.35, canvas.height * 0.65].forEach(baseY => {
+      ctx.beginPath();
+      for(let x = 0; x < canvas.width + 2; x += 2) {
+        const y = baseY + ecgPoint((x + t) * 0.8, 300);
+        x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    });
+    t += 1.2;
+    requestAnimationFrame(draw);
+  }
+  draw();
+}
+
+/* ═══════════════════════════════════════════
+   NAVIGATION
+═══════════════════════════════════════════ */
+function showSection(id) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('section-' + id).classList.add('active');
+  document.querySelectorAll('.nav-item').forEach(n => {
+    if(n.getAttribute('onclick') && n.getAttribute('onclick').includes("'"+id+"'")) n.classList.add('active');
+  });
+  if(window.innerWidth <= 900) closeSidebar();
+  window.scrollTo(0, 0);
+  if(id === 'compare') renderCompareSection();
+}
+
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('open');
+  document.getElementById('sidebarOverlay').classList.toggle('open');
+}
+function closeSidebar() {
+  document.getElementById('sidebar').classList.remove('open');
+  document.getElementById('sidebarOverlay').classList.remove('open');
+}
+
+/* ═══════════════════════════════════════════
+   THEME
+═══════════════════════════════════════════ */
+function toggleTheme() {
+  currentTheme = currentTheme === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', currentTheme);
+  localStorage.setItem('medTheme', currentTheme);
+  updateThemeLabel();
+}
+function updateThemeLabel() {
+  const t = TRANSLATIONS[currentLang] || TRANSLATIONS.en;
+  document.getElementById('themeLabel').textContent = currentTheme === 'dark' ? t.lightMode : t.darkMode;
+}
+
+/* ═══════════════════════════════════════════
+   LANGUAGE
+═══════════════════════════════════════════ */
+const TRANSLATIONS = {
+  en: {
+    secMain: 'Main', secInsights: 'Insights', secTools: 'Tools',
+    navDashboard: 'Dashboard', navEnterReport: 'Enter Report',
+    navRiskAnalysis: 'Risk Analysis', navRecommendations: 'Recommendations',
+    navTrends: 'Trends & Charts', navCompare: 'Compare Reports',
+    navOCR: 'OCR Upload', navExportPDF: 'Export PDF', navDoctorAdvice: 'Doctor Advice',
+    lightMode: 'Light Mode', darkMode: 'Dark Mode',
+    dashTitle: 'Health Dashboard',
+    dashSubtitle: 'Comprehensive AI-powered lab report analysis platform',
+    statReports: 'Reports Analyzed', statAvgScore: 'Avg Health Score',
+    statAbnormal: 'Abnormal Params', statLastDate: 'Last Analysis',
+    btnEnterLab: 'Enter Lab Values', btnUploadOCR: 'Upload Lab Report (OCR)',
+    btnReadAloud: 'Read Report Aloud', btnExportPDF: 'Export PDF Report',
+    btnAnalyzeAI: 'Analyze with AI', btnViewDashboard: 'View Dashboard',
+    btnLoadSample: 'Load Sample', btnClear: 'Clear',
+    lblPatientName: 'Patient Name', lblAge: 'Age', lblGender: 'Gender',
+    lblReportDate: 'Report Date', lblWeight: 'Weight (kg)', lblHeight: 'Height (cm)',
+    optSelect: 'Select', optMale: 'Male', optFemale: 'Female', optOther: 'Other',
+  },
+  hi: {
+    secMain: 'मुख्य', secInsights: 'अंतर्दृष्टि', secTools: 'उपकरण',
+    navDashboard: 'डैशबोर्ड', navEnterReport: 'रिपोर्ट दर्ज करें',
+    navRiskAnalysis: 'जोखिम विश्लेषण', navRecommendations: 'सिफारिशें',
+    navTrends: 'ट्रेंड और चार्ट', navCompare: 'रिपोर्ट तुलना',
+    navOCR: 'OCR अपलोड', navExportPDF: 'PDF निर्यात', navDoctorAdvice: 'डॉक्टर सलाह',
+    lightMode: 'लाइट मोड', darkMode: 'डार्क मोड',
+    dashTitle: 'स्वास्थ्य डैशबोर्ड',
+    dashSubtitle: 'AI-संचालित लैब रिपोर्ट विश्लेषण मंच',
+    statReports: 'विश्लेषित रिपोर्ट', statAvgScore: 'औसत स्वास्थ्य स्कोर',
+    statAbnormal: 'असामान्य मापदंड', statLastDate: 'अंतिम विश्लेषण',
+    btnEnterLab: 'लैब मान दर्ज करें', btnUploadOCR: 'लैब रिपोर्ट अपलोड करें (OCR)',
+    btnReadAloud: 'रिपोर्ट पढ़ें', btnExportPDF: 'PDF रिपोर्ट निर्यात करें',
+    btnAnalyzeAI: 'AI से विश्लेषण करें', btnViewDashboard: 'डैशबोर्ड देखें',
+    btnLoadSample: 'नमूना लोड करें', btnClear: 'साफ़ करें',
+    lblPatientName: 'रोगी का नाम', lblAge: 'आयु', lblGender: 'लिंग',
+    lblReportDate: 'रिपोर्ट तिथि', lblWeight: 'वजन (kg)', lblHeight: 'ऊंचाई (cm)',
+    optSelect: 'चुनें', optMale: 'पुरुष', optFemale: 'महिला', optOther: 'अन्य',
+  },
+  kn: {
+    secMain: 'ಮುಖ್ಯ', secInsights: 'ಒಳನೋಟಗಳು', secTools: 'ಉಪಕರಣಗಳು',
+    navDashboard: 'ಡ್ಯಾಶ್‌ಬೋರ್ಡ್', navEnterReport: 'ವರದಿ ನಮೂದಿಸಿ',
+    navRiskAnalysis: 'ಅಪಾಯ ವಿಶ್ಲೇಷಣೆ', navRecommendations: 'ಶಿಫಾರಸುಗಳು',
+    navTrends: 'ಟ್ರೆಂಡ್ ಮತ್ತು ಚಾರ್ಟ್', navCompare: 'ವರದಿ ಹೋಲಿಕೆ',
+    navOCR: 'OCR ಅಪ್‌ಲೋಡ್', navExportPDF: 'PDF ರಫ್ತು', navDoctorAdvice: 'ವೈದ್ಯರ ಸಲಹೆ',
+    lightMode: 'ಬೆಳಕಿನ ಮೋಡ್', darkMode: 'ಡಾರ್ಕ್ ಮೋಡ್',
+    dashTitle: 'ಆರೋಗ್ಯ ಡ್ಯಾಶ್‌ಬೋರ್ಡ್',
+    dashSubtitle: 'AI ಆಧಾರಿತ ಲ್ಯಾಬ್ ವರದಿ ವಿಶ್ಲೇಷಣಾ ವೇದಿಕೆ',
+    statReports: 'ವಿಶ್ಲೇಷಿಸಿದ ವರದಿಗಳು', statAvgScore: 'ಸರಾಸರಿ ಆರೋಗ್ಯ ಸ್ಕೋರ್',
+    statAbnormal: 'ಅಸಹಜ ನಿಯತಾಂಕಗಳು', statLastDate: 'ಕೊನೆಯ ವಿಶ್ಲೇಷಣೆ',
+    btnEnterLab: 'ಲ್ಯಾಬ್ ಮೌಲ್ಯ ನಮೂದಿಸಿ', btnUploadOCR: 'ಲ್ಯಾಬ್ ವರದಿ ಅಪ್‌ಲೋಡ್ (OCR)',
+    btnReadAloud: 'ವರದಿ ಓದಿ', btnExportPDF: 'PDF ವರದಿ ರಫ್ತು',
+    btnAnalyzeAI: 'AI ನೊಂದಿಗೆ ವಿಶ್ಲೇಷಿಸಿ', btnViewDashboard: 'ಡ್ಯಾಶ್‌ಬೋರ್ಡ್ ನೋಡಿ',
+    btnLoadSample: 'ಮಾದರಿ ಲೋಡ್ ಮಾಡಿ', btnClear: 'ತೆರವುಗೊಳಿಸಿ',
+    lblPatientName: 'ರೋಗಿಯ ಹೆಸರು', lblAge: 'ವಯಸ್ಸು', lblGender: 'ಲಿಂಗ',
+    lblReportDate: 'ವರದಿ ದಿನಾಂಕ', lblWeight: 'ತೂಕ (kg)', lblHeight: 'ಎತ್ತರ (cm)',
+    optSelect: 'ಆಯ್ಕೆ ಮಾಡಿ', optMale: 'ಪುರುಷ', optFemale: 'ಮಹಿಳೆ', optOther: 'ಇತರರು',
+  }
+};
+
+function applyTranslations(lang) {
+  const t = TRANSLATIONS[lang] || TRANSLATIONS.en;
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if(t[key] !== undefined) el.textContent = t[key];
+  });
+  // Also update theme label to reflect current theme in new language
+  const themeEl = document.getElementById('themeLabel');
+  if(themeEl) {
+    themeEl.textContent = currentTheme === 'dark' ? t.lightMode : t.darkMode;
+  }
+}
+
+function setLang(lang) {
+  currentLang = lang;
+  document.querySelectorAll('.lang-btn').forEach(b => b.classList.remove('active'));
+  document.querySelector(`.lang-btn[onclick="setLang('${lang}')"]`).classList.add('active');
+  applyTranslations(lang);
+  const langNames = { en: 'English', hi: 'हिन्दी', kn: 'ಕನ್ನಡ' };
+  showNotif('Language set to ' + (langNames[lang] || lang.toUpperCase()), 'success');
+}
+
+/* ═══════════════════════════════════════════
+   RENDER PARAM GRID (INPUT)
+═══════════════════════════════════════════ */
+function renderParamGrid() {
+  const grid = document.getElementById('paramGrid');
+  grid.innerHTML = PARAMS.map(p => `
+    <div class="param-card" id="card-${p.id}">
+      <div class="param-header">
+        <div>
+          <div class="param-name">${p.name}</div>
+          <div class="param-unit">${p.unit}</div>
+        </div>
+        <div class="param-status status-empty" id="status-${p.id}">—</div>
+      </div>
+      <div class="param-input-row">
+        <input class="form-input" type="number" id="val-${p.id}" 
+          placeholder="Value" step="0.1"
+          style="max-width:100px;padding:8px 10px;"
+          oninput="onParamChange('${p.id}')">
+      </div>
+      <div class="progress-track"><div class="progress-fill fill-normal" id="prog-${p.id}" style="width:0%"></div></div>
+      <div class="param-range" style="margin-top:6px;">
+        Ref: ${p.maleMin||p.min} – ${p.maleMax||p.max} ${p.unit}
+      </div>
+    </div>
+  `).join('');
+}
+
+/* ═══════════════════════════════════════════
+   PARAM CHANGE HANDLER
+═══════════════════════════════════════════ */
+function onParamChange(id) {
+  const p = PARAMS.find(x => x.id === id);
+  const val = parseFloat(document.getElementById('val-' + id).value);
+  const statusEl = document.getElementById('status-' + id);
+  const progEl = document.getElementById('prog-' + id);
+  const gender = document.getElementById('patientGender').value;
+
+  if(isNaN(val)) {
+    statusEl.className = 'param-status status-empty'; statusEl.textContent = '—';
+    progEl.style.width = '0%'; return;
+  }
+
+  const min = (gender === 'male' && p.maleMin) ? p.maleMin : (gender === 'female' && p.femaleMin) ? p.femaleMin : p.min;
+  const max = (gender === 'male' && p.maleMax) ? p.maleMax : (gender === 'female' && p.femaleMax) ? p.femaleMax : p.max;
+  const critHigh = p.critHigh || max * 1.5;
+  const critLow = p.critLow !== undefined ? p.critLow : min * 0.6;
+
+  let status, cls, fillCls;
+  if(val <= critLow || val >= critHigh) { status = 'Critical'; cls = 'status-critical'; fillCls = 'fill-critical'; }
+  else if(val < min) { status = 'Low'; cls = 'status-low'; fillCls = 'fill-low'; }
+  else if(val > max) { status = 'High'; cls = 'status-high'; fillCls = 'fill-high'; }
+  else { status = 'Normal'; cls = 'status-normal'; fillCls = 'fill-normal'; }
+
+  statusEl.className = 'param-status ' + cls;
+  statusEl.textContent = status;
+  progEl.className = 'progress-fill ' + fillCls;
+
+  // Calculate progress width (normalized)
+  const range = critHigh - critLow;
+  const pct = Math.max(5, Math.min(95, ((val - critLow) / range) * 100));
+  progEl.style.width = pct + '%';
+}
+
+/* ═══════════════════════════════════════════
+   BMI AUTO-CALC
+═══════════════════════════════════════════ */
+document.addEventListener('input', e => {
+  if(['patientWeight','patientHeight'].includes(e.target.id)) {
+    const w = parseFloat(document.getElementById('patientWeight').value);
+    const h = parseFloat(document.getElementById('patientHeight').value);
+    if(w && h) {
+      const bmi = (w / ((h / 100) ** 2)).toFixed(1);
+      const inp = document.getElementById('val-bmi');
+      if(inp) { inp.value = bmi; onParamChange('bmi'); }
+    }
+  }
+});
+
+/* ═══════════════════════════════════════════
+   SAMPLE DATA
+═══════════════════════════════════════════ */
+function fillSample() {
+  const sample = {
+    glucose:126,hemoglobin:10.2,cholesterol:245,hdl:38,ldl:168,triglycerides:210,
+    wbc:11.5,rbc:3.9,platelets:145,vitaminD:15,calcium:9.2,creatinine:1.6,uricAcid:7.8,bmi:28.4
+  };
+  document.getElementById('patientName').value = 'Raj Kumar';
+  document.getElementById('patientAge').value = '48';
+  document.getElementById('patientGender').value = 'male';
+  document.getElementById('patientWeight').value = '82';
+  document.getElementById('patientHeight').value = '170';
+  Object.entries(sample).forEach(([k,v]) => {
+    const inp = document.getElementById('val-' + k);
+    if(inp) { inp.value = v; onParamChange(k); }
+  });
+  showNotif('Sample data loaded successfully', 'success');
+}
+
+function clearForm() {
+  PARAMS.forEach(p => {
+    const inp = document.getElementById('val-' + p.id);
+    if(inp) inp.value = '';
+    onParamChange(p.id);
+  });
+  ['patientName','patientAge','patientWeight','patientHeight'].forEach(id => {
+    const el = document.getElementById(id);
+    if(el) el.value = '';
+  });
+  showNotif('Form cleared', 'info');
+}
+
+/* ═══════════════════════════════════════════
+   CLASSIFY PARAMETER
+═══════════════════════════════════════════ */
+function classifyParam(p, val, gender) {
+  const min = (gender === 'male' && p.maleMin) ? p.maleMin : (gender === 'female' && p.femaleMin) ? p.femaleMin : p.min;
+  const max = (gender === 'male' && p.maleMax) ? p.maleMax : (gender === 'female' && p.femaleMax) ? p.femaleMax : p.max;
+  const critHigh = p.critHigh || max * 1.5;
+  const critLow = p.critLow !== undefined ? p.critLow : min * 0.6;
+  const warnLow = p.warnLow || min;
+  const warnHigh = p.warnHigh || max;
+
+  if(val <= critLow || val >= critHigh) return { status: 'Critical', severity: 4, min, max, critLow, critHigh };
+  if(val < warnLow || val > warnHigh) return { status: val < warnLow ? 'Low' : 'High', severity: 3, min, max, critLow, critHigh };
+  if(val < min) return { status: 'Low', severity: 2, min, max, critLow, critHigh };
+  if(val > max) return { status: 'High', severity: 2, min, max, critLow, critHigh };
+  return { status: 'Normal', severity: 1, min, max, critLow, critHigh };
+}
+
+/* ═══════════════════════════════════════════
+   ANALYZE REPORT
+═══════════════════════════════════════════ */
+async function analyzeReport() {
+  // Show analysis overlay
+  const overlay = document.getElementById('analysisOverlay');
+  overlay.classList.add('active');
+  const steps = ['Validating parameters...','Computing risk scores...','Generating recommendations...','Consulting specialist guidelines...','Finalizing health score...'];
+  let si = 0;
+  const stepInterval = setInterval(() => {
+    si = (si + 1) % steps.length;
+    document.getElementById('analysisStep').textContent = steps[si];
+  }, 600);
+
+  await new Promise(r => setTimeout(r, 3000));
+  clearInterval(stepInterval);
+  overlay.classList.remove('active');
+
+  const gender = document.getElementById('patientGender').value || 'male';
+  const results = {};
+  let hasCritical = false;
+  let criticalParams = [];
+
+  PARAMS.forEach(p => {
+    const inp = document.getElementById('val-' + p.id);
+    if(!inp || !inp.value) return;
+    const val = parseFloat(inp.value);
+    if(isNaN(val)) return;
+    const clf = classifyParam(p, val, gender);
+    results[p.id] = { ...p, val, ...clf };
+    if(clf.status === 'Critical') { hasCritical = true; criticalParams.push(p.name); }
+  });
+
+  if(Object.keys(results).length === 0) {
+    showNotif('Please enter at least one lab value', 'warning');
+    return;
+  }
+
+  analysisResults = results;
+  lastReport = { date: new Date().toISOString(), results, gender };
+  totalReports++;
+  localStorage.setItem('totalReports', totalReports);
+  localStorage.setItem('lastReport', JSON.stringify(lastReport));
+
+  // Save to report history for comparison feature
+  const patientName = document.getElementById('patientName').value.trim();
+  const reportDate = document.getElementById('reportDate').value || new Date().toLocaleDateString();
+  const reportLabel = (patientName || 'Report') + ' — ' + reportDate;
+  const reportEntry = { label: reportLabel, date: new Date().toISOString(), results, gender };
+  let reportHistory = [];
+  try { reportHistory = JSON.parse(localStorage.getItem('reportHistory') || '[]'); } catch(e) {}
+  reportHistory.push(reportEntry);
+  if (reportHistory.length > 10) reportHistory = reportHistory.slice(-10);
+  localStorage.setItem('reportHistory', JSON.stringify(reportHistory));
+
+  // Emergency banner
+  if(hasCritical) {
+    document.getElementById('emergencyBanner').classList.add('active');
+    document.getElementById('emergencyMsg').textContent = `Critical values detected in: ${criticalParams.join(', ')}. Consult a physician immediately.`;
+    showNotif('⚠ Critical values detected!', 'error');
+  } else {
+    document.getElementById('emergencyBanner').classList.remove('active');
+  }
+
+  computeHealthScore(results);
+  computeRisks(results);
+  renderResultParams(results);
+  generateRecommendations(results);
+  generateDoctorAdvice(results);
+  updateDashboardStats();
+  updateTrendCharts(results);
+
+  showSection('analysis');
+  showNotif('Analysis complete! Report ready.', 'success');
+}
+
+/* ═══════════════════════════════════════════
+   HEALTH SCORE
+═══════════════════════════════════════════ */
+function computeHealthScore(results) {
+  const vals = Object.values(results);
+  if(!vals.length) return;
+  const total = vals.reduce((acc, r) => {
+    const pts = r.severity === 1 ? 100 : r.severity === 2 ? 70 : r.severity === 3 ? 40 : 15;
+    return acc + pts;
+  }, 0);
+  const score = Math.round(total / vals.length);
+
+  const circumference = 2 * Math.PI * 68;
+  const offset = circumference * (1 - score / 100);
+  const fill = document.getElementById('hsFill');
+  fill.style.strokeDashoffset = offset;
+
+  const strokeMap = [
+    [80, 'url(#hsGrad)'],
+    [60, '#f59e0b'],
+    [40, '#f97316'],
+    [0,  '#f43f5e']
+  ];
+  const s = strokeMap.find(([t]) => score >= t);
+  fill.style.stroke = s[1];
+
+  document.getElementById('hsVal').textContent = score;
+
+  let grade, desc, color;
+  if(score >= 85) { grade = 'Excellent'; desc = 'Your health indicators are in great shape. Keep up the healthy habits!'; color = '#10b981'; }
+  else if(score >= 70) { grade = 'Good'; desc = 'Most parameters are normal. Minor improvements can help optimize your health.'; color = '#00d4ff'; }
+  else if(score >= 55) { grade = 'Fair'; desc = 'Several parameters need attention. Lifestyle changes and follow-up are recommended.'; color = '#f59e0b'; }
+  else if(score >= 40) { grade = 'Poor'; desc = 'Multiple abnormal values detected. Medical consultation is strongly advised.'; color = '#f97316'; }
+  else { grade = 'Critical'; desc = 'Significant health concerns detected. Immediate medical attention is required.'; color = '#f43f5e'; }
+
+  document.getElementById('hsGrade').textContent = grade;
+  document.getElementById('hsGrade').style.color = color;
+  document.getElementById('hsDesc').textContent = desc;
+
+  const normal = vals.filter(r => r.status === 'Normal').length;
+  const abnormal = vals.filter(r => r.status !== 'Normal').length;
+  const critical = vals.filter(r => r.status === 'Critical').length;
+  const statusText = score >= 70 ? 'Good' : score >= 50 ? 'Fair' : 'Poor';
+  const statusColor = score >= 70 ? '#10b981' : score >= 50 ? '#f59e0b' : '#f43f5e';
+
+  document.getElementById('sdStatus').textContent = statusText;
+  document.getElementById('sdStatus').style.color = statusColor;
+  document.getElementById('sdAbnormal').textContent = abnormal;
+  document.getElementById('sdAbnormal').style.color = abnormal > 0 ? '#f59e0b' : '#10b981';
+  document.getElementById('sdCritical').textContent = critical;
+  document.getElementById('sdCritical').style.color = critical > 0 ? '#f43f5e' : '#10b981';
+  document.getElementById('sdNormal').textContent = normal;
+  document.getElementById('sdNormal').style.color = '#10b981';
+
+  return score;
+}
+
+/* ═══════════════════════════════════════════
+   RISK ENGINE
+═══════════════════════════════════════════ */
+function computeRisks(results) {
+  const r = (id) => results[id]?.val || null;
+  const s = (id) => results[id]?.severity || 0;
+
+  // Diabetes Risk
+  let diabRisk = 0;
+  if(r('glucose')) { if(r('glucose') >= 126) diabRisk += 50; else if(r('glucose') >= 100) diabRisk += 30; }
+  if(r('bmi') && r('bmi') >= 30) diabRisk += 20;
+  if(r('triglycerides') && r('triglycerides') >= 200) diabRisk += 15;
+  if(r('hdl') && r('hdl') < 40) diabRisk += 15;
+  diabRisk = Math.min(95, diabRisk);
+
+  // Cardiac Risk
+  let cardRisk = 0;
+  if(r('cholesterol') && r('cholesterol') >= 240) cardRisk += 25;
+  if(r('ldl') && r('ldl') >= 160) cardRisk += 25;
+  if(r('hdl') && r('hdl') < 40) cardRisk += 20;
+  if(r('triglycerides') && r('triglycerides') >= 200) cardRisk += 15;
+  if(r('bmi') && r('bmi') >= 30) cardRisk += 15;
+  cardRisk = Math.min(95, cardRisk);
+
+  // Anemia Risk
+  let anemRisk = 0;
+  if(r('hemoglobin')) { if(r('hemoglobin') < 8) anemRisk += 60; else if(r('hemoglobin') < 12) anemRisk += 40; }
+  if(r('rbc') && r('rbc') < 4) anemRisk += 25;
+  if(r('platelets') && r('platelets') < 150) anemRisk += 15;
+  anemRisk = Math.min(95, anemRisk);
+
+  // Kidney Risk
+  let kidneyRisk = 0;
+  if(r('creatinine') && r('creatinine') >= 1.5) kidneyRisk += 40;
+  if(r('uricAcid') && r('uricAcid') >= 7) kidneyRisk += 25;
+  if(r('calcium') && (r('calcium') < 8.5 || r('calcium') > 10.5)) kidneyRisk += 15;
+  kidneyRisk = Math.min(95, kidneyRisk);
+
+  const risks = [
+    {name:'Diabetes Risk',pct:diabRisk,icon:'🩸',desc:'Based on glucose, BMI, lipid profile',color:'#f59e0b'},
+    {name:'Cardiac Risk',pct:cardRisk,icon:'❤️',desc:'Based on cholesterol, HDL, LDL, triglycerides',color:'#f43f5e'},
+    {name:'Anemia Risk',pct:anemRisk,icon:'💉',desc:'Based on hemoglobin, RBC, platelets',color:'#8b5cf6'},
+    {name:'Kidney Disease Risk',pct:kidneyRisk,icon:'🫘',desc:'Based on creatinine, uric acid, calcium',color:'#00d4ff'}
+  ];
+
+  const grid = document.getElementById('riskGrid');
+  grid.innerHTML = risks.map(risk => {
+    const cls = risk.pct < 25 ? 'risk-low' : risk.pct < 50 ? 'risk-moderate' : risk.pct < 75 ? 'risk-high' : 'risk-critical';
+    const circumference = 2 * Math.PI * 44;
+    const offset = circumference * (1 - risk.pct / 100);
+    const uid = 'rg' + Math.random().toString(36).slice(2);
+    setTimeout(() => {
+      const el = document.getElementById(uid);
+      if(el) el.style.strokeDashoffset = offset;
+    }, 200);
+    return `
+      <div class="risk-card ${cls}">
+        <div class="gauge-wrap">
+          <svg class="gauge-svg" viewBox="0 0 100 100">
+            <circle class="gauge-track" cx="50" cy="50" r="44"/>
+            <circle class="gauge-fill" id="${uid}" cx="50" cy="50" r="44"
+              stroke-dasharray="${circumference}" stroke-dashoffset="${circumference}" stroke="${risk.color}"/>
+          </svg>
+          <div class="gauge-text">
+            <span class="gauge-pct">${risk.pct}%</span>
+            <span class="gauge-label-small">risk</span>
+          </div>
+        </div>
+        <div class="risk-name">${risk.icon} ${risk.name}</div>
+        <div class="risk-desc">${risk.desc}</div>
+      </div>
+    `;
+  }).join('');
+
+  // Update badge
+  const maxRisk = Math.max(diabRisk, cardRisk, anemRisk, kidneyRisk);
+  const badge = document.getElementById('riskBadge');
+  badge.textContent = maxRisk + '%';
+  badge.style.color = maxRisk >= 50 ? 'var(--accent-rose)' : maxRisk >= 25 ? 'var(--accent-amber)' : 'var(--accent-emerald)';
+}
+
+/* ═══════════════════════════════════════════
+   RENDER RESULT PARAMS
+═══════════════════════════════════════════ */
+function renderResultParams(results) {
+  const grid = document.getElementById('paramResults');
+  const keys = Object.keys(results);
+  if(!keys.length) { grid.innerHTML = '<div style="color:var(--text-muted);padding:16px;">No data entered.</div>'; return; }
+
+  grid.innerHTML = keys.map(k => {
+    const r = results[k];
+    const pct = Math.max(5, Math.min(95, ((r.val - r.critLow) / (r.critHigh - r.critLow)) * 100));
+    const fillCls = r.status === 'Normal' ? 'fill-normal' : r.status === 'Critical' ? 'fill-critical' : 'fill-high';
+    const statusCls = r.status === 'Normal' ? 'status-normal' : r.status === 'Critical' ? 'status-critical' : r.status === 'Low' ? 'status-low' : 'status-high';
+    return `
+      <div class="param-card">
+        <div class="param-header">
+          <div>
+            <div class="param-name">${r.name}</div>
+            <div class="param-unit">${r.unit}</div>
+          </div>
+          <div class="param-status ${statusCls}">${r.status}</div>
+        </div>
+        <div class="param-input-row">
+          <div class="param-val-display">${r.val}</div>
+        </div>
+        <div class="progress-track"><div class="progress-fill ${fillCls}" style="width:${pct}%"></div></div>
+        <div class="param-range" style="margin-top:8px;">Ref: ${r.min} – ${r.max} ${r.unit}</div>
+        <div style="font-size:0.72rem;color:var(--text-muted);margin-top:6px;line-height:1.5;">${r.desc}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+/* ═══════════════════════════════════════════
+   RECOMMENDATIONS ENGINE
+═══════════════════════════════════════════ */
+function generateRecommendations(results) {
+  const recs = {
+    diet: [],
+    lifestyle: [],
+    exercise: [],
+    hydration: [],
+    sleep: []
+  };
+
+  const r = (id) => results[id];
+  const s = (id) => results[id]?.status;
+
+  if(s('glucose') === 'High' || s('glucose') === 'Critical') {
+    recs.diet.push('Limit refined sugars and simple carbohydrates');
+    recs.diet.push('Include low glycemic index foods: oats, lentils, vegetables');
+    recs.exercise.push('30 min brisk walking daily helps improve insulin sensitivity');
+  }
+  if(s('cholesterol') === 'High' || s('ldl') === 'High') {
+    recs.diet.push('Reduce saturated fats; choose olive oil, nuts, avocado');
+    recs.diet.push('Eat more soluble fiber: oat bran, flaxseed, beans');
+    recs.lifestyle.push('Quit smoking — significantly improves HDL levels');
+  }
+  if(s('hdl') === 'Low') {
+    recs.exercise.push('Aerobic exercise 150 min/week raises HDL cholesterol');
+    recs.lifestyle.push('Moderate alcohol reduction can improve HDL in some cases');
+  }
+  if(s('hemoglobin') === 'Low' || s('rbc') === 'Low') {
+    recs.diet.push('Increase iron-rich foods: spinach, lentils, red meat, fortified cereals');
+    recs.diet.push('Pair iron with Vitamin C (citrus) for better absorption');
+    recs.lifestyle.push('Avoid tea/coffee with meals — tannins inhibit iron absorption');
+  }
+  if(s('vitaminD') === 'Low') {
+    recs.lifestyle.push('15–20 min of sunlight exposure daily helps synthesize Vitamin D');
+    recs.diet.push('Include Vitamin D sources: fatty fish, egg yolks, fortified milk');
+  }
+  if(s('creatinine') === 'High') {
+    recs.hydration.push('Drink 2.5–3L of water daily to support kidney filtration');
+    recs.diet.push('Reduce high-protein foods temporarily; consult nephrologist');
+    recs.lifestyle.push('Avoid NSAIDs (ibuprofen) which can worsen kidney function');
+  }
+  if(s('uricAcid') === 'High') {
+    recs.diet.push('Reduce purine-rich foods: organ meats, shellfish, beer');
+    recs.hydration.push('Drink plenty of water (3L+/day) to flush uric acid');
+  }
+  if(s('bmi') === 'High') {
+    recs.exercise.push('Combination of cardio and strength training 4x/week');
+    recs.diet.push('Caloric deficit of 300–500 kcal/day for gradual healthy weight loss');
+    recs.lifestyle.push('Track meals with an app; mindful eating reduces overeating');
+  }
+  if(s('triglycerides') === 'High') {
+    recs.diet.push('Cut refined carbohydrates and added sugars significantly');
+    recs.diet.push('Eat omega-3 rich foods: salmon, sardines, walnuts, chia seeds');
+  }
+
+  // Defaults
+  if(!recs.sleep.length) recs.sleep.push('Aim for 7–9 hours of quality sleep per night', 'Maintain consistent sleep/wake times even on weekends', 'Limit screens 1 hour before bedtime');
+  if(!recs.hydration.length) recs.hydration.push('Drink 8–10 glasses (2–2.5L) of water daily', 'Limit caffeine and sugary beverages', 'Herbal teas and infused water are excellent alternatives');
+  if(!recs.exercise.length) recs.exercise.push('150 min moderate aerobic activity per week (WHO guideline)', '2x/week resistance training for metabolic health', 'Take brief walks after meals to aid digestion and glucose metabolism');
+  if(!recs.lifestyle.length) recs.lifestyle.push('Manage stress through meditation or yoga', 'Regular health checkups every 6–12 months', 'Avoid smoking and limit alcohol to protect vital organs');
+  if(!recs.diet.length) recs.diet.push('Follow a balanced Mediterranean-style diet', 'Fill half your plate with colorful vegetables', 'Choose whole grains over refined; limit processed foods');
+
+  const cats = [
+    {key:'diet',label:'Nutrition & Diet',icon:'🥗',color:'#10b981'},
+    {key:'lifestyle',label:'Lifestyle Changes',icon:'🌿',color:'#00d4ff'},
+    {key:'exercise',label:'Exercise & Activity',icon:'🏃',color:'#8b5cf6'},
+    {key:'hydration',label:'Hydration',icon:'💧',color:'#2563eb'},
+    {key:'sleep',label:'Sleep & Recovery',icon:'😴',color:'#f59e0b'}
+  ];
+
+  const grid = document.getElementById('recGrid');
+  grid.innerHTML = cats.map(cat => `
+    <div class="rec-card">
+      <div class="rec-category" style="color:${cat.color}">
+        <div class="rec-icon" style="background:${cat.color}20;font-size:1.1rem;">${cat.icon}</div>
+        ${cat.label}
+      </div>
+      <ul class="rec-items">
+        ${recs[cat.key].slice(0,4).map(i => `<li>${i}</li>`).join('')}
+      </ul>
+    </div>
+  `).join('');
+}
+
+/* ═══════════════════════════════════════════
+   DOCTOR ADVICE ENGINE
+═══════════════════════════════════════════ */
+function generateDoctorAdvice(results) {
+  const s = (id) => results[id]?.severity || 0;
+  const doctors = [];
+
+  if(s('glucose') >= 3 || s('bmi') >= 3) {
+    const urg = s('glucose') >= 4 ? 'immediate' : 'moderate';
+    doctors.push({emoji:'🏥',name:'Endocrinologist',reason:'High blood glucose or insulin resistance indicators detected',urgency:urg});
+  }
+  if(s('cholesterol') >= 3 || s('ldl') >= 3 || s('hdl') >= 3 || s('triglycerides') >= 3) {
+    const urg = s('cholesterol') >= 4 ? 'immediate' : 'moderate';
+    doctors.push({emoji:'❤️',name:'Cardiologist',reason:'Abnormal lipid profile detected — cardiovascular risk assessment needed',urgency:urg});
+  }
+  if(s('hemoglobin') >= 3 || s('rbc') >= 3 || s('wbc') >= 3 || s('platelets') >= 3) {
+    const urg = s('hemoglobin') >= 4 ? 'immediate' : 'moderate';
+    doctors.push({emoji:'🩸',name:'Hematologist',reason:'Blood cell abnormalities require specialist evaluation',urgency:urg});
+  }
+  if(s('creatinine') >= 3 || s('uricAcid') >= 3) {
+    const urg = s('creatinine') >= 4 ? 'immediate' : 'moderate';
+    doctors.push({emoji:'🫘',name:'Nephrologist',reason:'Elevated kidney function markers — renal assessment recommended',urgency:urg});
+  }
+
+  // Add routine
+  if(s('vitaminD') >= 2) {
+    doctors.push({emoji:'🦴',name:'General Physician',reason:'Low Vitamin D — supplementation and monitoring needed',urgency:'routine'});
+  }
+
+  document.getElementById('doctorBadge').textContent = doctors.length;
+  document.getElementById('doctorBadge').style.color = doctors.some(d => d.urgency === 'immediate') ? 'var(--accent-rose)' : 'var(--text-secondary)';
+
+  const grid = document.getElementById('doctorGrid');
+  if(!doctors.length) {
+    grid.innerHTML = '<div style="text-align:center;color:var(--accent-emerald);padding:32px;"><div style="font-size:2rem;margin-bottom:8px;">✅</div>No specialist referrals needed at this time. Maintain regular checkups.</div>';
+    return;
+  }
+  grid.innerHTML = doctors.map(d => {
+    const urgClass = d.urgency === 'immediate' ? 'urgency-immediate' : d.urgency === 'moderate' ? 'urgency-moderate' : 'urgency-routine';
+    const urgLabel = d.urgency === 'immediate' ? '⚠ Immediate Attention' : d.urgency === 'moderate' ? '⚡ Moderate Concern' : '✓ Routine';
+    return `
+      <div class="doctor-card">
+        <div class="doctor-avatar" style="background:var(--bg-glass);font-size:1.4rem;">${d.emoji}</div>
+        <div class="doctor-info">
+          <h4>${d.name}</h4>
+          <p>${d.reason}</p>
+          <span class="urgency-badge ${urgClass}">${urgLabel}</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+/* ═══════════════════════════════════════════
+   DASHBOARD STATS
+═══════════════════════════════════════════ */
+function updateDashboardStats() {
+  document.getElementById('totalReports').textContent = totalReports;
+  if(lastReport) {
+    const vals = Object.values(lastReport.results);
+    const abnormal = vals.filter(r => r.status !== 'Normal').length;
+    document.getElementById('abnormalCount').textContent = abnormal;
+    document.getElementById('lastDate').textContent = new Date(lastReport.date).toLocaleDateString();
+
+    const score = computeHealthScoreSilent(lastReport.results);
+    document.getElementById('avgScore').textContent = score;
+  }
+}
+
+function computeHealthScoreSilent(results) {
+  const vals = Object.values(results);
+  if(!vals.length) return '—';
+  const total = vals.reduce((acc, r) => {
+    const pts = r.severity === 1 ? 100 : r.severity === 2 ? 70 : r.severity === 3 ? 40 : 15;
+    return acc + pts;
+  }, 0);
+  return Math.round(total / vals.length);
+}
+
+/* ═══════════════════════════════════════════
+   CHARTS
+═══════════════════════════════════════════ */
+function chartDefaults() {
+  return {
+    responsive: true, maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: 'rgba(13,21,32,0.95)',
+        borderColor: 'rgba(0,212,255,0.3)',
+        borderWidth: 1,
+        titleFont: { family: "'DM Mono', monospace", size: 11 },
+        bodyFont: { family: "'DM Sans', sans-serif", size: 12 }
+      }
+    },
+    scales: {
+      x: {
+        grid: { color: 'rgba(255,255,255,0.04)' },
+        ticks: { color: 'rgba(232,244,255,0.4)', font: { family: "'DM Mono', monospace", size: 10 } }
+      },
+      y: {
+        grid: { color: 'rgba(255,255,255,0.04)' },
+        ticks: { color: 'rgba(232,244,255,0.4)', font: { family: "'DM Mono', monospace", size: 10 } }
+      }
+    }
+  };
+}
+
+function generateTrendData(base, len, variance) {
+  return Array.from({length:len}, (_, i) => +(base + (Math.random() - 0.5) * variance).toFixed(1));
+}
+
+function initCharts() {
+  const glucoseData = {
+    week: { labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], data: generateTrendData(105, 7, 30) },
+    month: { labels: Array.from({length:30},(_,i)=>`D${i+1}`), data: generateTrendData(108, 30, 35) },
+    year: { labels: ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], data: generateTrendData(110, 12, 40) }
+  };
+  const cholData = {
+    week: { labels: ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'], data: generateTrendData(220, 7, 20) },
+    month: { labels: Array.from({length:30},(_,i)=>`D${i+1}`), data: generateTrendData(225, 30, 25) },
+    year: { labels: ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], data: generateTrendData(230, 12, 30) }
+  };
+  const hemoData = { labels: ['Jan','Feb','Mar','Apr','May','Jun'], data: generateTrendData(11, 6, 2) };
+
+  function makeChart(id, labels, data, color, refLine) {
+    const ctx = document.getElementById(id)?.getContext('2d');
+    if(!ctx) return null;
+    return new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [
+          {
+            data, borderColor: color, backgroundColor: color + '18',
+            fill: true, tension: 0.4, pointBackgroundColor: color,
+            pointRadius: 4, pointHoverRadius: 6
+          },
+          ...(refLine ? [{
+            data: Array(labels.length).fill(refLine.val),
+            borderColor: refLine.color + '60', borderDash: [6,4],
+            pointRadius: 0, fill: false, label: refLine.label
+          }] : [])
+        ]
+      },
+      options: chartDefaults()
+    });
+  }
+
+  charts.glucose = { data: glucoseData, period: 'week' };
+  charts.glucoseChart = makeChart('glucoseChart', glucoseData.week.labels, glucoseData.week.data, '#00d4ff', {val:100,color:'#10b981',label:'Normal'});
+  charts.chol = { data: cholData, period: 'week' };
+  charts.cholChart = makeChart('cholChart', cholData.week.labels, cholData.week.data, '#f43f5e', {val:200,color:'#10b981',label:'Desirable'});
+  charts.hemoChart = makeChart('hemoChart', hemoData.labels, hemoData.data, '#8b5cf6', {val:12,color:'#10b981',label:'Min Normal'});
+}
+
+function setChartPeriod(type, period, btn) {
+  btn.closest('.card-header').querySelectorAll('.chart-tab').forEach(t => t.classList.remove('active'));
+  btn.classList.add('active');
+
+  const chartKey = type === 'glucose' ? 'glucoseChart' : 'cholChart';
+  const dataKey = type === 'glucose' ? 'glucose' : 'chol';
+  const d = charts[dataKey].data[period];
+
+  if(charts[chartKey]) {
+    charts[chartKey].data.labels = d.labels;
+    charts[chartKey].data.datasets[0].data = d.data;
+    charts[chartKey].update();
+  }
+}
+
+function updateTrendCharts(results) {
+  if(results.glucose?.val && charts.glucoseChart) {
+    const d = charts.glucose.data.week.data;
+    d[d.length-1] = results.glucose.val;
+    charts.glucoseChart.data.datasets[0].data = d;
+    charts.glucoseChart.update();
+  }
+  if(results.cholesterol?.val && charts.cholChart) {
+    const d = charts.chol.data.week.data;
+    d[d.length-1] = results.cholesterol.val;
+    charts.cholChart.data.datasets[0].data = d;
+    charts.cholChart.update();
+  }
+}
+
+/* ═══════════════════════════════════════════
+   VOICE ASSISTANT
+═══════════════════════════════════════════ */
+function startVoice() {
+  if(!speechSynth) return;
+  if(voiceSpeaking) { stopVoice(); return; }
+
+  const results = analysisResults;
+  if(!Object.keys(results).length) {
+    showNotif('Please analyze a report first', 'warning');
+    return;
+  }
+
+  const name = document.getElementById('patientName').value || 'Patient';
+  const score = computeHealthScoreSilent(results);
+  const abnormal = Object.values(results).filter(r => r.status !== 'Normal');
+
+  let text = `Hello ${name}. Here is your health report summary. Your overall health score is ${score} out of 100. `;
+  if(abnormal.length) {
+    text += `We found ${abnormal.length} abnormal parameters. `;
+    abnormal.slice(0,3).forEach(r => text += `${r.name} is ${r.status} at ${r.val} ${r.unit}. `);
+  } else {
+    text += 'All parameters are within normal range. Excellent health! ';
+  }
+  text += 'Please consult your healthcare provider for detailed medical advice.';
+
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.rate = 0.9; utter.pitch = 1; utter.volume = 1;
+  utter.onstart = () => {
+    voiceSpeaking = true;
+    document.getElementById('voiceWave').classList.add('speaking');
+    document.getElementById('voiceStatus').textContent = '🎙 Speaking...';
+    document.getElementById('stopVoiceBtn').style.display = 'inline-flex';
+  };
+  utter.onend = () => {
+    voiceSpeaking = false;
+    document.getElementById('voiceWave').classList.remove('speaking');
+    document.getElementById('voiceStatus').textContent = '';
+    document.getElementById('stopVoiceBtn').style.display = 'none';
+  };
+  speechSynth.speak(utter);
+}
+
+function stopVoice() {
+  speechSynth.cancel();
+  voiceSpeaking = false;
+  document.getElementById('voiceWave').classList.remove('speaking');
+  document.getElementById('voiceStatus').textContent = '';
+  document.getElementById('stopVoiceBtn').style.display = 'none';
+}
+
+/* ═══════════════════════════════════════════
+   PDF EXPORT
+═══════════════════════════════════════════ */
+function exportPDF() {
+  if(!Object.keys(analysisResults).length) {
+    showNotif('Please analyze a report first', 'warning');
+    return;
+  }
+  showNotif('Generating PDF report...', 'info');
+
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+
+  const W = 210, margin = 18;
+  let y = 0;
+
+  // Header gradient bg
+  doc.setFillColor(6, 11, 20);
+  doc.rect(0, 0, W, 48, 'F');
+
+  doc.setTextColor(0, 212, 255);
+  doc.setFontSize(22);
+  doc.setFont('helvetica', 'bold');
+  doc.text('MedScan AI', margin, 22);
+
+  doc.setTextColor(160, 200, 255);
+  doc.setFontSize(10);
+  doc.setFont('helvetica', 'normal');
+  doc.text('Smart Lab Report Analyzer — Diagnostic Report', margin, 32);
+
+  const now = new Date();
+  doc.text(`Generated: ${now.toLocaleString()}`, margin, 40);
+
+  y = 58;
+
+  // Patient info box
+  doc.setFillColor(13, 21, 32);
+  doc.roundedRect(margin, y, W - margin * 2, 32, 3, 3, 'F');
+  doc.setTextColor(0, 212, 255);
+  doc.setFontSize(11);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Patient Information', margin + 6, y + 10);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(200, 220, 255);
+  doc.setFontSize(9);
+  const pName = document.getElementById('patientName').value || 'N/A';
+  const pAge = document.getElementById('patientAge').value || 'N/A';
+  const pGender = document.getElementById('patientGender').value || 'N/A';
+  doc.text(`Name: ${pName}   Age: ${pAge}   Gender: ${pGender}   Date: ${document.getElementById('reportDate').value}`, margin + 6, y + 20);
+  y += 40;
+
+  // Health Score
+  const score = computeHealthScoreSilent(analysisResults);
+  doc.setFillColor(16, 185, 129);
+  doc.roundedRect(margin, y, 50, 20, 3, 3, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(14);
+  doc.setFont('helvetica', 'bold');
+  doc.text(`Score: ${score}/100`, margin + 5, y + 13);
+  y += 30;
+
+  // Parameters table
+  doc.setTextColor(0, 212, 255);
+  doc.setFontSize(12);
+  doc.setFont('helvetica', 'bold');
+  doc.text('Laboratory Results', margin, y);
+  y += 8;
+
+  const headers = ['Parameter', 'Value', 'Unit', 'Reference', 'Status'];
+  const colWidths = [55, 25, 25, 45, 24];
+  let x = margin;
+
+  doc.setFillColor(0, 30, 60);
+  doc.rect(margin, y, W - margin * 2, 7, 'F');
+  doc.setTextColor(0, 212, 255);
+  doc.setFontSize(8);
+  doc.setFont('helvetica', 'bold');
+  headers.forEach((h, i) => { doc.text(h, x + 2, y + 5); x += colWidths[i]; });
+  y += 9;
+
+  Object.values(analysisResults).forEach((r, idx) => {
+    if(y > 265) { doc.addPage(); y = 20; }
+    const rowColor = idx % 2 === 0 ? [13, 21, 32] : [20, 30, 50];
+    doc.setFillColor(...rowColor);
+    doc.rect(margin, y, W - margin * 2, 7, 'F');
+    x = margin;
+    const statusColor = r.status === 'Normal' ? [16,185,129] : r.status === 'Critical' ? [244,63,94] : [245,158,11];
+    doc.setTextColor(200, 220, 255);
+    doc.setFontSize(7.5);
+    doc.setFont('helvetica', 'normal');
+    const cols = [r.name, String(r.val), r.unit, `${r.min}–${r.max}`, r.status];
+    cols.forEach((c, i) => {
+      if(i === 4) doc.setTextColor(...statusColor);
+      doc.text(c, x + 2, y + 5);
+      doc.setTextColor(200, 220, 255);
+      x += colWidths[i];
+    });
+    y += 8;
+  });
+
+  y += 8;
+  // Disclaimer
+  doc.setFillColor(30, 10, 10);
+  doc.roundedRect(margin, y, W - margin * 2, 16, 2, 2, 'F');
+  doc.setTextColor(200, 100, 100);
+  doc.setFontSize(7.5);
+  doc.setFont('helvetica', 'italic');
+  doc.text('Medical Disclaimer: This report is for informational purposes only and does not constitute medical advice.', margin + 4, y + 7);
+  doc.text('Always consult a qualified healthcare provider for diagnosis and treatment decisions.', margin + 4, y + 13);
+
+  doc.save(`MedScan_Report_${pName.replace(/\s+/g,'_')}_${now.toISOString().split('T')[0]}.pdf`);
+  showNotif('PDF exported successfully!', 'success');
+}
+
+/* ═══════════════════════════════════════════
+   FILE UPLOAD / OCR (Tesseract.js — runs 100% in browser, no API needed)
+═══════════════════════════════════════════ */
+function handleDragOver(e) { e.preventDefault(); document.getElementById('uploadZone').classList.add('drag'); }
+function handleDragLeave() { document.getElementById('uploadZone').classList.remove('drag'); }
+function handleDrop(e) { e.preventDefault(); document.getElementById('uploadZone').classList.remove('drag'); const f = e.dataTransfer.files[0]; if(f) processFile(f); }
+function handleFileUpload(e) { const f = e.target.files[0]; if(f) processFile(f); }
+
+/* ── Lab value extraction patterns ── */
+const LAB_PATTERNS = [
+  {
+    id: 'glucose',
+    patterns: [
+      /(?:blood\s*glucose|fasting\s*(?:blood\s*)?(?:glucose|sugar)|fbs|rbs|glucose|blood\s*sugar)\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ]
+  },
+  {
+    id: 'hemoglobin',
+    patterns: [
+      /(?:h(?:ae?mo)?globin|hb)\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ]
+  },
+  {
+    id: 'cholesterol',
+    patterns: [
+      /(?:total\s*cholesterol|cholesterol\s*[,\-]?\s*total|cholesterol)\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ]
+  },
+  {
+    id: 'hdl',
+    patterns: [
+      /hdl[\s\-]*(?:cholesterol|c)?\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ]
+  },
+  {
+    id: 'ldl',
+    patterns: [
+      /ldl[\s\-]*(?:cholesterol|c)?\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ]
+  },
+  {
+    id: 'triglycerides',
+    patterns: [
+      /(?:triglycerides?|tg|trigs?)\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ]
+  },
+  {
+    id: 'wbc',
+    patterns: [
+      /(?:total\s*)?(?:wbc|white\s*blood\s*(?:cell|corpuscle)s?|leucocytes?|leukocytes?)\s*(?:count)?\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ],
+    transform: v => v > 500 ? +(v / 1000).toFixed(2) : v   // convert absolute to K/µL
+  },
+  {
+    id: 'rbc',
+    patterns: [
+      /(?:total\s*)?(?:rbc|red\s*blood\s*(?:cell|corpuscle)s?|erythrocytes?)\s*(?:count)?\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ],
+    transform: v => v > 100 ? +(v / 1000000).toFixed(2) : v
+  },
+  {
+    id: 'platelets',
+    patterns: [
+      /(?:platelet(?:\s*count)?|plt|thrombocytes?)\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ],
+    transform: v => v > 5000 ? +(v / 1000).toFixed(1) : v
+  },
+  {
+    id: 'vitaminD',
+    patterns: [
+      /(?:vitamin\s*d(?:\s*[\-,]\s*25)?|25[\s\-]*(?:oh|hydroxy)[\s\-]*(?:vitamin\s*d)?|vit\.?\s*d)\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ]
+  },
+  {
+    id: 'calcium',
+    patterns: [
+      /(?:(?:serum\s*)?calcium|ca\+?\+?)\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ]
+  },
+  {
+    id: 'creatinine',
+    patterns: [
+      /(?:(?:serum\s*)?creatinine|creat)\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ]
+  },
+  {
+    id: 'uricAcid',
+    patterns: [
+      /(?:uric\s*acid|urate|serum\s*uric)\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ]
+  },
+  {
+    id: 'bmi',
+    patterns: [
+      /(?:bmi|body\s*mass\s*index)\s*[:\-]?\s*([\d]+(?:\.\d+)?)/i,
+    ]
+  }
+];
+
+/* Patient info patterns */
+const PATIENT_PATTERNS = {
+  name:   [/(?:patient\s*(?:name)?|name\s*of\s*patient|pt\.?\s*name)\s*[:\-]?\s*([A-Za-z][A-Za-z\s\.]{2,40})/i],
+  age:    [/(?:age|patient\s*age)\s*[:\-]?\s*(\d{1,3})\s*(?:yr|year|yrs|y\.o\.?)?/i],
+  gender: [/(?:gender|sex)\s*[:\-]?\s*(male|female|m|f)\b/i],
+  weight: [/(?:weight|wt\.?)\s*[:\-]?\s*([\d]+(?:\.\d+)?)\s*(?:kg|kgs)?/i],
+  height: [/(?:height|ht\.?)\s*[:\-]?\s*([\d]+(?:\.\d+)?)\s*(?:cm|cms)?/i],
+};
+
+function extractValuesFromText(text) {
+  const extracted = { patient: {}, values: {}, filled: [] };
+
+  // Extract patient info
+  for (const [field, pats] of Object.entries(PATIENT_PATTERNS)) {
+    for (const pat of pats) {
+      const m = text.match(pat);
+      if (m) {
+        let val = m[1].trim();
+        if (field === 'gender') val = /^(m|male)$/i.test(val) ? 'male' : 'female';
+        extracted.patient[field] = val;
+        break;
+      }
+    }
+  }
+
+  // Extract lab values
+  for (const lab of LAB_PATTERNS) {
+    for (const pat of lab.patterns) {
+      const m = text.match(pat);
+      if (m) {
+        let val = parseFloat(m[1]);
+        if (lab.transform) val = lab.transform(val);
+        if (!isNaN(val) && val > 0) {
+          extracted.values[lab.id] = val;
+          break;
+        }
+      }
+    }
+  }
+
+  return extracted;
+}
+
+async function loadTesseract() {
+  if (window.Tesseract) return window.Tesseract;
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+    s.onload = () => resolve(window.Tesseract);
+    s.onerror = () => reject(new Error('Failed to load OCR engine'));
+    document.head.appendChild(s);
+  });
+}
+
+async function processFile(file) {
+  const status = document.getElementById('ocrStatus');
+  const statusText = document.getElementById('ocrStatusText');
+  status.style.display = 'block';
+
+  const ext = file.name.split('.').pop().toLowerCase();
+  if (!['jpg','jpeg','png','gif','webp','bmp','tiff','tif'].includes(ext)) {
+    statusText.innerHTML = `<span style="color:var(--accent-amber)">⚠ Unsupported file type</span><br><span style="font-size:0.8rem;color:var(--text-secondary)">Please upload an image file (JPG, PNG, TIFF, WebP). For PDFs, take a screenshot first.</span>`;
+    showNotif('Please upload an image file (JPG, PNG, etc.)', 'warning');
+    return;
+  }
+
+  statusText.innerHTML = `<span style="color:var(--accent-cyan)">📄 ${file.name}</span><br>Loading OCR engine...`;
+  showNotif('Loading OCR engine...', 'info');
+
+  try {
+    const Tesseract = await loadTesseract();
+
+    statusText.innerHTML = `<span style="color:var(--accent-cyan)">🔍 Scanning report...</span><br>
+      <div style="margin-top:8px;height:4px;background:var(--bg-glass);border-radius:999px;overflow:hidden;">
+        <div id="ocrProgressBar" style="height:100%;width:0%;background:var(--gradient-main);border-radius:999px;transition:width 0.3s ease;"></div>
+      </div>
+      <div id="ocrProgressText" style="font-size:0.72rem;color:var(--text-muted);margin-top:4px;">Initializing...</div>`;
+
+    const imageUrl = URL.createObjectURL(file);
+
+    const result = await Tesseract.recognize(imageUrl, 'eng', {
+      logger: m => {
+        const bar = document.getElementById('ocrProgressBar');
+        const txt = document.getElementById('ocrProgressText');
+        if (bar && m.progress !== undefined) bar.style.width = (m.progress * 100).toFixed(0) + '%';
+        if (txt && m.status) txt.textContent = m.status.charAt(0).toUpperCase() + m.status.slice(1) + '...';
+      }
+    });
+
+    URL.revokeObjectURL(imageUrl);
+
+    const rawText = result.data.text;
+    if (!rawText || rawText.trim().length < 10) {
+      throw new Error('Could not read text from image. Please ensure the image is clear and well-lit.');
+    }
+
+    const extracted = extractValuesFromText(rawText);
+
+    // Apply patient info
+    const p = extracted.patient;
+    if (p.name)   document.getElementById('patientName').value   = p.name;
+    if (p.age)    document.getElementById('patientAge').value    = p.age;
+    if (p.gender) document.getElementById('patientGender').value = p.gender;
+    if (p.weight) document.getElementById('patientWeight').value = p.weight;
+    if (p.height) document.getElementById('patientHeight').value = p.height;
+
+    // Apply lab values
+    const filled = [];
+    Object.entries(extracted.values).forEach(([key, val]) => {
+      const inp = document.getElementById('val-' + key);
+      if (inp) {
+        inp.value = val;
+        onParamChange(key);
+        const param = PARAMS.find(p => p.id === key);
+        if (param) filled.push(`${param.name}: <strong>${val} ${param.unit}</strong>`);
+      }
+    });
+
+    if (filled.length === 0) {
+      statusText.innerHTML = `
+        <span style="color:var(--accent-amber)">⚠ No standard lab values detected</span><br><br>
+        <span style="font-size:0.8rem;color:var(--text-secondary)">
+          OCR ran successfully but could not match any lab parameters.<br>
+          This may happen with handwritten reports, non-standard formats, or low-resolution scans.<br><br>
+          <strong>Raw text detected:</strong><br>
+          <span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text-muted);white-space:pre-wrap;">${rawText.slice(0, 400).replace(/</g,'&lt;')}${rawText.length > 400 ? '...' : ''}</span>
+        </span>`;
+      showNotif('OCR complete but no values matched. Please enter manually.', 'warning');
+      return;
+    }
+
+    statusText.innerHTML = `
+      <span style="color:var(--accent-emerald)">✓ OCR Complete — ${filled.length} value(s) extracted</span><br><br>
+      <strong>Extracted values:</strong><br>
+      <span style="color:var(--text-secondary);font-size:0.8rem;line-height:1.9;">
+      ${filled.join('<br>')}
+      </span><br>
+      <span style="color:var(--text-muted);font-size:0.72rem;"><em>→ Values auto-filled in the report form below</em></span>
+    `;
+
+    showSection('input');
+    showNotif(`OCR complete! ${filled.length} lab value(s) auto-filled.`, 'success');
+
+  } catch (err) {
+    console.error('OCR error:', err);
+    statusText.innerHTML = `
+      <span style="color:var(--accent-rose)">✗ OCR Failed</span><br>
+      <span style="font-size:0.8rem;color:var(--text-secondary)">${err.message || 'An unexpected error occurred. Please try again or enter values manually.'}</span>
+    `;
+    showNotif('OCR failed: ' + (err.message || 'Unknown error'), 'error');
+  }
+}
+
+/* ═══════════════════════════════════════════
+   COMPARISON
+═══════════════════════════════════════════ */
+function renderCompareSection() {
+  let history = [];
+  try { history = JSON.parse(localStorage.getItem('reportHistory') || '[]'); } catch(e) {}
+
+  if (history.length < 2) {
+    const msg = history.length === 1
+      ? '1 report saved. Analyze one more report to enable comparison.'
+      : 'No reports saved yet. Analyze at least 2 reports to compare.';
+    document.getElementById('compareContent').innerHTML = `
+      <div style="text-align:center;color:var(--text-muted);padding:40px;">
+        <div style="font-size:2rem;margin-bottom:8px;">📊</div>
+        <div style="margin-bottom:6px;">${msg}</div>
+        <div style="font-size:0.78rem;color:var(--text-muted);margin-bottom:20px;">
+          Each time you click <strong>Analyze with AI</strong> a snapshot is saved here.
+        </div>
+        <button class="btn btn-ghost" onclick="loadDemoComparison()">Load Demo Comparison</button>
+      </div>
+    `;
+    return;
+  }
+
+  const options = history.map((r, i) => `<option value="${i}">${r.label}</option>`).join('');
+  const prevIdx = history.length - 2;
+  const currIdx = history.length - 1;
+
+  document.getElementById('compareContent').innerHTML = `
+    <div style="display:flex;gap:16px;margin-bottom:20px;flex-wrap:wrap;align-items:flex-end;">
+      <div style="flex:1;min-width:180px;">
+        <label style="display:block;font-size:0.72rem;font-family:var(--font-mono);color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px;">Previous Report</label>
+        <select class="form-select" id="comparePrev">${options}</select>
+      </div>
+      <div style="flex:1;min-width:180px;">
+        <label style="display:block;font-size:0.72rem;font-family:var(--font-mono);color:var(--text-muted);text-transform:uppercase;letter-spacing:0.08em;margin-bottom:6px;">Current Report</label>
+        <select class="form-select" id="compareCurr">${options}</select>
+      </div>
+      <button class="btn btn-primary" style="padding:10px 20px;" onclick="runComparison()">Compare</button>
+    </div>
+    <div id="comparisonResult"></div>
+  `;
+
+  document.getElementById('comparePrev').value = prevIdx;
+  document.getElementById('compareCurr').value = currIdx;
+  runComparison();
+}
+
+function runComparison() {
+  let history = [];
+  try { history = JSON.parse(localStorage.getItem('reportHistory') || '[]'); } catch(e) {}
+  const prevIdx = parseInt(document.getElementById('comparePrev').value);
+  const currIdx = parseInt(document.getElementById('compareCurr').value);
+
+  if (prevIdx === currIdx) {
+    document.getElementById('comparisonResult').innerHTML =
+      '<div style="color:var(--accent-amber);padding:16px;font-size:0.88rem;">⚠ Please select two different reports to compare.</div>';
+    return;
+  }
+
+  const prev = history[prevIdx];
+  const curr = history[currIdx];
+  const allKeys = [...new Set([...Object.keys(prev.results), ...Object.keys(curr.results)])];
+
+  let improved = 0, worsened = 0, unchanged = 0;
+
+  const rows = allKeys.map(k => {
+    const p = PARAMS.find(x => x.id === k);
+    if (!p) return '';
+    const pVal = prev.results[k]?.val;
+    const cVal = curr.results[k]?.val;
+    if (pVal === undefined && cVal === undefined) return '';
+
+    if (pVal === undefined) return `<tr>
+      <td>${p.name}</td>
+      <td style="color:var(--text-muted);font-family:var(--font-mono)">—</td>
+      <td style="font-family:var(--font-mono)">${cVal} ${p.unit}</td>
+      <td class="delta-neutral">New →</td>
+      <td style="font-size:0.75rem;color:var(--text-muted)">Added</td></tr>`;
+    if (cVal === undefined) return `<tr>
+      <td>${p.name}</td>
+      <td style="font-family:var(--font-mono)">${pVal} ${p.unit}</td>
+      <td style="color:var(--text-muted);font-family:var(--font-mono)">—</td>
+      <td class="delta-neutral">Removed</td>
+      <td style="font-size:0.75rem;color:var(--text-muted)">Not in current</td></tr>`;
+
+    const delta = ((cVal - pVal) / Math.abs(pVal) * 100).toFixed(1);
+    const deltaNum = parseFloat(delta);
+    const isNeutral = Math.abs(deltaNum) < 1;
+    const isImprovement = isNeutral ? false : (k === 'hdl' ? deltaNum > 0 : deltaNum < 0);
+    const deltaClass = isNeutral ? 'delta-neutral' : isImprovement ? 'delta-pos' : 'delta-neg';
+    const deltaStr = (deltaNum > 0 ? '+' : '') + delta + '%';
+    const arrow = isNeutral ? '→' : isImprovement ? '↗' : '↘';
+    const trend = isNeutral ? 'Stable' : isImprovement ? 'Improving' : 'Worsening';
+    if (!isNeutral) { isImprovement ? improved++ : worsened++; } else unchanged++;
+
+    return `<tr>
+      <td>${p.name}</td>
+      <td style="font-family:var(--font-mono)">${pVal} ${p.unit}</td>
+      <td style="font-family:var(--font-mono)">${cVal} ${p.unit}</td>
+      <td class="${deltaClass}">${deltaStr} ${arrow}</td>
+      <td style="font-size:0.75rem;color:var(--text-muted)">${trend}</td>
+    </tr>`;
+  }).filter(Boolean);
+
+  const scoreColor = improved > worsened ? 'var(--accent-emerald)' : improved < worsened ? 'var(--accent-rose)' : 'var(--accent-amber)';
+  const scoreSign = improved >= worsened ? '+' : '';
+
+  document.getElementById('comparisonResult').innerHTML = `
+    <div style="display:flex;gap:16px;margin-bottom:20px;flex-wrap:wrap;">
+      <div class="h-stat"><span class="h-stat-val" style="color:var(--accent-emerald)">${improved}</span><span class="h-stat-label">Improved</span></div>
+      <div class="h-stat"><span class="h-stat-val" style="color:var(--accent-amber)">${unchanged}</span><span class="h-stat-label">Stable</span></div>
+      <div class="h-stat"><span class="h-stat-val" style="color:var(--accent-rose)">${worsened}</span><span class="h-stat-label">Worsened</span></div>
+      <div class="h-stat"><span class="h-stat-val" style="color:${scoreColor}">${scoreSign}${improved - worsened}</span><span class="h-stat-label">Net Score</span></div>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="comparison-table">
+        <thead><tr>
+          <th>Parameter</th>
+          <th>Previous — ${prev.label}</th>
+          <th>Current — ${curr.label}</th>
+          <th>Change</th>
+          <th>Trend</th>
+        </tr></thead>
+        <tbody>${rows.join('')}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+function loadDemoComparison() {
+  const prev = {
+    glucose: 145, hemoglobin: 9.8, cholesterol: 265, hdl: 35, ldl: 180
+  };
+  const curr = {
+    glucose: 126, hemoglobin: 10.2, cholesterol: 245, hdl: 38, ldl: 168
+  };
+
+  const rows = Object.keys(prev).map(k => {
+    const p = PARAMS.find(x => x.id === k);
+    if(!p) return '';
+    const delta = ((curr[k] - prev[k]) / prev[k] * 100).toFixed(1);
+    const isImprovement = (k === 'hdl') ? parseFloat(delta) > 0 : parseFloat(delta) < 0;
+    const deltaClass = Math.abs(parseFloat(delta)) < 1 ? 'delta-neutral' : isImprovement ? 'delta-pos' : 'delta-neg';
+    const deltaStr = (parseFloat(delta) > 0 ? '+' : '') + delta + '%';
+    return `<tr>
+      <td>${p.name}</td>
+      <td style="font-family:var(--font-mono)">${prev[k]} ${p.unit}</td>
+      <td style="font-family:var(--font-mono)">${curr[k]} ${p.unit}</td>
+      <td class="${deltaClass}">${deltaStr} ${isImprovement ? '↗' : '↘'}</td>
+      <td style="font-size:0.75rem;color:var(--text-muted)">${isImprovement ? 'Improving' : 'Needs attention'}</td>
+    </tr>`;
+  });
+
+  document.getElementById('compareContent').innerHTML = `
+    <div style="display:flex;gap:16px;margin-bottom:20px;flex-wrap:wrap;">
+      <div class="h-stat"><span class="h-stat-val" style="color:var(--accent-emerald)">3</span><span class="h-stat-label">Improved</span></div>
+      <div class="h-stat"><span class="h-stat-val" style="color:var(--accent-amber)">2</span><span class="h-stat-label">Unchanged</span></div>
+      <div class="h-stat"><span class="h-stat-val">Score: +8</span><span class="h-stat-label">Overall Trend</span></div>
+    </div>
+    <div style="overflow-x:auto;">
+      <table class="comparison-table">
+        <thead><tr><th>Parameter</th><th>Previous</th><th>Current</th><th>Change</th><th>Trend</th></tr></thead>
+        <tbody>${rows.join('')}</tbody>
+      </table>
+    </div>
+  `;
+}
+
+/* ═══════════════════════════════════════════
+   CHATBOT
+═══════════════════════════════════════════ */
+function toggleChat() { chatOpen = !chatOpen; document.getElementById('chatPanel').classList.toggle('open', chatOpen); }
+
+const chatKnowledge = {
+  'high glucose': 'High blood glucose (hyperglycemia) occurs when blood sugar exceeds 100 mg/dL (fasting). Levels ≥126 mg/dL indicate diabetes. It damages nerves, kidneys, and blood vessels over time. Management includes diet changes, exercise, and medication if prescribed.',
+  'cholesterol': 'Total cholesterol should be <200 mg/dL. You can improve it by: reducing saturated fats, eating more fiber (oats, vegetables), exercising regularly (150 min/week), and avoiding smoking. Omega-3 supplements and statins may also help.',
+  'anemia': 'Anemia means low hemoglobin or red blood cells. To help: eat iron-rich foods (spinach, lentils, red meat), pair with Vitamin C for absorption, avoid tea/coffee with meals, and consider B12 and folate sources like eggs and leafy greens.',
+  'bmi': 'A normal BMI is 18.5–24.9 kg/m². Below 18.5 is underweight; 25–29.9 is overweight; ≥30 is obese. BMI is a screening tool — muscle mass can affect it. Waist circumference is also an important health indicator.',
+  'vitamin d': 'Vitamin D deficiency is very common. Increase levels through 15–20 min of sun exposure daily, eating fatty fish and fortified foods, and supplements if recommended by your doctor. Normal range is 30–100 ng/mL.',
+  'kidney': 'Kidney health markers include creatinine (normal 0.6–1.2 mg/dL), uric acid, and eGFR. To protect kidneys: stay well hydrated, control blood pressure and blood sugar, limit NSAIDs, and avoid excessive protein intake.',
+  'default': 'That\'s a great health question! For the most accurate advice based on your specific lab results and medical history, please consult your healthcare provider. I can help with general health information and explaining your lab results.'
+};
+
+function sendChatSug(el) {
+  const text = el.textContent;
+  document.getElementById('chatInput').value = text;
+  sendChat();
+}
+
+function sendChat() {
+  const input = document.getElementById('chatInput');
+  const msg = input.value.trim();
+  if(!msg) return;
+  appendChatMsg(msg, 'user');
+  input.value = '';
+
+  setTimeout(() => {
+    const lower = msg.toLowerCase();
+    let response = chatKnowledge.default;
+    for(const [key, val] of Object.entries(chatKnowledge)) {
+      if(key !== 'default' && lower.includes(key.split(' ')[0])) { response = val; break; }
+    }
+    appendChatMsg(response, 'bot');
+  }, 800);
+}
+
+function appendChatMsg(text, role) {
+  const msgs = document.getElementById('chatMessages');
+  const div = document.createElement('div');
+  div.className = `chat-msg ${role}`;
+  div.textContent = text;
+  msgs.appendChild(div);
+  msgs.scrollTop = msgs.scrollHeight;
+}
+
+/* ═══════════════════════════════════════════
+   NOTIFICATIONS
+═══════════════════════════════════════════ */
+function showNotif(msg, type = 'info') {
+  const container = document.getElementById('notifContainer');
+  const notif = document.createElement('div');
+  notif.className = `notif notif-${type}`;
+  notif.innerHTML = `<div class="notif-dot"></div><div class="notif-msg">${msg}</div>`;
+  container.appendChild(notif);
+  setTimeout(() => {
+    notif.classList.add('removing');
+    setTimeout(() => notif.remove(), 350);
+  }, 3500);
+}
+</script>
+</body>
+</html>
